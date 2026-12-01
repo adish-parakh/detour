@@ -2,7 +2,7 @@
 // Own files: fresh from the network when there is one, otherwise the saved copy.
 // Libraries, map data and fonts from other sites never change, so the saved copy is used first.
 
-const CACHE = 'detour-v2';
+const CACHE = 'detour-v3';
 
 const OWN = [
   './',
@@ -22,6 +22,7 @@ const OWN = [
   'byway/prompts.js',
   'byway/engine.js',
   'byway/game.js',
+  'byway/convoy.js',
   'tumbler/index.html',
   'phrasebook/index.html',
   'phrasebook/style.css',
@@ -29,8 +30,9 @@ const OWN = [
   'phrasebook/game.js',
 ];
 
-// What Overland loads from other sites.
+// What Overland loads from other sites, plus the library Byway's convoys connect with.
 const SCRIPTS = [
+  'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js',
 ];

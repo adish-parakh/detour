@@ -62,6 +62,7 @@
   let timed = store.get('timed', true);
   let trip = null;       // { prompts, results: [{ answer, points, how }], i }
   let ticker = 0;
+  let guard = null;      // set while a convoy is running: asks before leaving it
 
   const blankStats = () => ({ trips: 0, best: 0, total: 0, roads: [0, 0, 0, 0, 0], missed: 0 });
   const getStats = () => ({ ...blankStats(), ...store.get('stats', {}) });
@@ -121,7 +122,8 @@
       el('ul', { class: 'ladder' }, ladder()),
       el('div', { class: 'cta' },
         el('button', { type: 'button', class: 'primary', id: 'startBtn', text: 'Start a trip', onclick: startTrip }),
-        el('span', { class: 'meta', text: `${STOPS} stops · ${timed ? SECONDS + ' seconds each' : 'no clock'}` + (s.trips ? ` · best ${s.best}` : '') })),
+        el('button', { type: 'button', class: 'ghost big', id: 'convoyBtn', text: 'Play with friends', onclick: () => { if (window.BywayConvoy) BywayConvoy.open(); } })),
+      el('p', { class: 'meta', text: `${STOPS} stops · ${timed ? SECONDS + ' seconds each' : 'no clock'}` + (s.trips ? ` · best ${s.best}` : '') }),
     );
     $('#startBtn').focus({ preventScroll: true });
   }
@@ -305,11 +307,12 @@
     timed = !timed;
     store.set('timed', timed);
     paintClock();
+    if (guard) return;
     if (!trip) home();
     else toast(timed ? 'Clock on from the next stop' : 'Clock off from the next stop');
   });
 
-  $('#homeBtn').addEventListener('click', home);
+  $('#homeBtn').addEventListener('click', () => { if (guard && !guard()) return; home(); });
   $('#helpBtn').addEventListener('click', () => $('#helpDlg').showModal());
 
   function showStats() {
@@ -333,11 +336,17 @@
     store.set('stats', blankStats());
     store.set('seen', []);
     $('#statsDlg').close();
-    if (!trip) home();
+    if (!trip && !guard) home();
     toast('Stats cleared');
   });
 
   document.querySelectorAll('dialog').forEach((dlg) => dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }));
+
+  // What the convoy (multiplayer) script needs from this one.
+  window.BywayKit = {
+    el, show, toast, store, PROMPTS, TIERS, STOPS, tierClass, drawPrompts, home,
+    setGuard(fn) { guard = fn; },
+  };
 
   // ---------- boot ----------
 

@@ -1,0 +1,820 @@
+// Byway convoys: the same trip with friends, each on their own device.
+//
+// One player hosts. Everyone else connects straight to the host's browser (WebRTC, set up
+// through the free public PeerJS service). The host keeps the one true copy of the game and
+// sends every player a full snapshot after each change, so a player who drops and comes back
+// simply picks up the latest snapshot.
+
+var BywayConvoy = (() => {
+  'use strict';
+
+  const { el, show, toast, store, PROMPTS, TIERS, STOPS, tierClass } = BywayKit;
+
+  const SECONDS = 30;          // per stop; a little longer than solo, for phone keyboards
+  const GRACE = 2500;          // how long the host waits past the clock for late answers
+  const RETURN = 8000;         // how long a stop waits for a player who dropped out mid-question
+  const MAX_PLAYERS = 8;
+  const PEER_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js';
+  const PREFIX = 'byway-convoy-1-';
+  const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';   // no I or O: they read as 1 and 0
+
+  const BY_ID = new Map(PROMPTS.map((p) => [p.id, p]));
+
+  // Players must hold the same question bank, or answer numbers would mean different things.
+  const BANK = (() => {
+    const text = PROMPTS.map((p) => p.id + ':' + p.answers.length).join('|');
+    let h = 5381;
+    for (let i = 0; i < text.length; i++) h = (Math.imul(h, 33) ^ text.charCodeAt(i)) >>> 0;
+    return PROMPTS.length + '.' + h.toString(36);
+  })();
+
+  // Two players on the same answer split the road: half points, rounded up to a five.
+  const split = (points) => Math.ceil(points / 10) * 5;
+
+  // Kept per tab, so a reload rejoins as the same player.
+  const session = {
+    get(key) {
+      try { return JSON.parse(sessionStorage.getItem('byway.' + key)); } catch { return null; }
+    },
+    set(key, value) {
+      try {
+        if (value == null) sessionStorage.removeItem('byway.' + key);
+        else sessionStorage.setItem('byway.' + key, JSON.stringify(value));
+      } catch { /* storage unavailable */ }
+    },
+  };
+
+  const pid = session.get('pid') || Math.random().toString(36).slice(2, 12);
+  session.set('pid', pid);
+
+  // ---------- state ----------
+
+  let role = null;        // 'host' | 'guest' while in a convoy
+  let peer = null;
+  let code = '';
+  let myName = '';
+  let snap = null;        // the latest snapshot: everything on screen is drawn from it
+  let viewKey = '';
+  let ticker = 0;
+  let mine = null;        // my answer for the stop on screen: { key, pick }
+  let host = null;        // host only: { players, ids, i, phase, round, deadline, timer }
+  const who = new Map();  // host only: connection -> player id
+  let link = null;        // guest only: the connection to the host
+  let retries = 0;
+  let retryTimer = 0;
+  let onPeerError = null; // guest only: lets a pending connect hear "no such convoy"
+
+  // ---------- small helpers ----------
+
+  const cleanName = (text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 14);
+  const cleanCode = (text) => String(text || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  const randomCode = () => Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
+  const inviteUrl = () => location.origin + location.pathname + '?convoy=' + code;
+
+  function list(names) {
+    if (names.length < 2) return names.join('');
+    return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  }
+
+  function view(cls, ...kids) {
+    clearInterval(ticker);
+    show(cls, ...kids);
+  }
+
+  const me = () => snap.players.find((p) => p.pid === pid) || { pid, name: myName, score: 0, results: [], here: true, locked: false };
+  const hostName = () => (snap.players.find((p) => p.pid === snap.host) || { name: 'the host' }).name;
+  const tierOf = (stop, a) => (a >= 0 ? BY_ID.get(snap.ids[stop]).answers[a].tier : null);
+
+  function copy(text, done) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast(done), () => toast(text));
+    } else {
+      toast(text);
+    }
+  }
+
+  // ---------- connecting ----------
+
+  let peerLoading = null;
+  function loadPeer() {
+    if (window.Peer) return Promise.resolve();
+    if (!peerLoading) {
+      peerLoading = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = PEER_SRC;
+        s.onload = () => resolve();
+        s.onerror = () => { peerLoading = null; s.remove(); reject(Object.assign(new Error('offline'), { type: 'offline' })); };
+        document.head.append(s);
+      });
+    }
+    return peerLoading;
+  }
+
+  function openPeer(id) {
+    return new Promise((resolve, reject) => {
+      const p = id ? new Peer(id) : new Peer();
+      let settled = false;
+      const finish = (ok, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (ok) resolve(p); else { p.destroy(); reject(value); }
+      };
+      const timer = setTimeout(() => finish(false, Object.assign(new Error('timeout'), { type: 'timeout' })), 15000);
+      p.on('open', () => finish(true));
+      p.on('error', (err) => finish(false, err));
+    });
+  }
+
+  function explain(err) {
+    const type = err && err.type;
+    if (type === 'offline') return "Couldn't load the multiplayer part. Check your internet connection and try again.";
+    if (type === 'peer-unavailable') return 'No convoy is using that code. Check it with your host.';
+    if (type === 'full') return `That convoy is full (${MAX_PLAYERS} travellers).`;
+    if (type === 'old') return 'You and the host have different versions of Byway. Both of you refresh the page, then try again.';
+    if (type === 'browser-incompatible') return "This browser can't make the direct connection a convoy needs.";
+    return "Couldn't connect. Some school and work networks block this kind of connection; try another network.";
+  }
+
+  async function startHosting() {
+    await loadPeer();
+    let made = null, lastErr = null;
+    for (let n = 0; n < 4 && !made; n++) {
+      const tryCode = randomCode();
+      try { made = await openPeer(PREFIX + tryCode); code = tryCode; }
+      catch (err) { lastErr = err; if (!err || err.type !== 'unavailable-id') throw err; }
+    }
+    if (!made) throw lastErr;
+    peer = made;
+    role = 'host';
+    host = { players: new Map(), ids: [], i: 0, phase: 'lobby', round: 0, deadline: 0, timer: 0 };
+    host.players.set(pid, { pid, name: myName, score: 0, results: [], here: true, conn: null, pick: undefined });
+    peer.on('connection', accept);
+    // Losing the sign-up service doesn't break players already connected, but new ones need it back.
+    made.on('disconnected', () => { setTimeout(() => { if (peer === made && !made.destroyed) made.reconnect(); }, 1000); });
+    peer.on('error', () => { /* a guest failing to reach us is their problem to report */ });
+    enter();
+    publish();
+  }
+
+  async function startJoining(joinCode) {
+    await loadPeer();
+    peer = await openPeer();
+    peer.on('error', (err) => { if (onPeerError) onPeerError(err); });
+    code = joinCode;
+    try {
+      await connect();
+    } catch (err) {
+      peer.destroy();
+      peer = null;
+      throw err;
+    }
+    role = 'guest';
+    session.set('convoy', code);
+    enter();
+    render();
+  }
+
+  // Resolves once the host has sent a first snapshot.
+  function connect() {
+    return new Promise((resolve, reject) => {
+      const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+      let settled = false;
+      const finish = (ok, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        onPeerError = null;
+        if (ok) resolve(); else { try { conn.close(); } catch { /* already closed */ } reject(value); }
+      };
+      const timer = setTimeout(() => finish(false, Object.assign(new Error('timeout'), { type: 'timeout' })), 15000);
+      onPeerError = (err) => { if (err && err.type === 'peer-unavailable') finish(false, err); };
+
+      conn.on('open', () => conn.send({ t: 'hello', pid, name: myName, bank: BANK }));
+      conn.on('data', (msg) => {
+        if (!msg || typeof msg !== 'object') return;
+        if (!settled) {
+          if (msg.t === 'full' || msg.t === 'old') { finish(false, Object.assign(new Error(msg.t), { type: msg.t })); return; }
+          if (msg.t !== 'snap') return;
+          link = conn;
+          snap = msg;
+          finish(true);
+          return;
+        }
+        if (link === conn) fromHost(msg);
+      });
+      conn.on('close', () => {
+        if (!settled) finish(false, Object.assign(new Error('closed'), { type: 'closed' }));
+        else if (link === conn) lostHost();
+      });
+      conn.on('error', () => {
+        if (!settled) finish(false, Object.assign(new Error('failed'), { type: 'failed' }));
+        else if (link === conn) lostHost();
+      });
+    });
+  }
+
+  function fromHost(msg) {
+    if (msg.t === 'snap') { snap = msg; render(); }
+    else if (msg.t === 'end') over('The host ended the convoy.');
+  }
+
+  function lostHost() {
+    if (role !== 'guest') return;
+    link = null;
+    clearTimeout(retryTimer);
+    if (retries >= 4) { over('Lost the connection to the host.'); return; }
+    retries++;
+    if (retries === 1) toast('Connection lost. Reconnecting…');
+    retryTimer = setTimeout(async () => {
+      if (role !== 'guest') return;
+      try {
+        if (peer.destroyed || peer.disconnected) {
+          peer.destroy();
+          peer = await openPeer();
+          peer.on('error', (err) => { if (onPeerError) onPeerError(err); });
+        }
+        if (role !== 'guest') return;
+        await connect();
+        retries = 0;
+        toast('Back in the convoy');
+        render();
+      } catch {
+        lostHost();
+      }
+    }, 1500);
+  }
+
+  function send(msg) {
+    if (role === 'host') { if (msg.t === 'lock') lock(pid, msg); }
+    else if (link && link.open) link.send(msg);
+  }
+
+  // ---------- the host's side ----------
+
+  function accept(conn) {
+    conn.on('data', (msg) => fromGuest(conn, msg));
+    conn.on('close', () => dropped(conn));
+    conn.on('error', () => dropped(conn));
+  }
+
+  function uniqueName(raw) {
+    const base = cleanName(raw) || 'Traveller';
+    const taken = new Set([...host.players.values()].map((p) => p.name.toLowerCase()));
+    let name = base;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = base.slice(0, 12) + ' ' + n;
+    return name;
+  }
+
+  function fromGuest(conn, msg) {
+    if (!host || !msg || typeof msg !== 'object') return;
+    if (msg.t === 'hello') {
+      if (msg.bank !== BANK) { conn.send({ t: 'old' }); return; }
+      const id = String(msg.pid || '').slice(0, 24);
+      if (!id || id === pid) return;
+      let p = host.players.get(id);
+      if (!p) {
+        if (host.players.size >= MAX_PLAYERS) { conn.send({ t: 'full' }); return; }
+        p = { pid: id, name: uniqueName(msg.name), score: 0, results: [], here: true, conn, pick: undefined };
+        // Joining part-way: the stops already driven count as no answer.
+        const driven = host.phase === 'lobby' ? 0 : host.phase === 'ask' ? host.i : host.i + 1;
+        for (let n = 0; n < driven; n++) p.results.push({ a: -1, pts: 0, shared: [] });
+        host.players.set(id, p);
+      } else {
+        const old = p.conn;
+        p.conn = conn;
+        p.here = true;
+        if (old && old !== conn) { who.delete(old); try { old.close(); } catch { /* already closed */ } }
+      }
+      who.set(conn, id);
+      publish();
+    } else if (msg.t === 'lock') {
+      const id = who.get(conn);
+      if (id) lock(id, msg);
+    } else if (msg.t === 'bye') {
+      dropped(conn);
+    }
+  }
+
+  function dropped(conn) {
+    if (!host) return;
+    const id = who.get(conn);
+    who.delete(conn);
+    const p = id && host.players.get(id);
+    if (!p || p.conn !== conn) return;
+    p.conn = null;
+    p.here = false;
+    if (host.phase === 'lobby') host.players.delete(id);
+    publish();
+    // Everyone still here has answered: give the one who dropped a moment to get back
+    // (a reload, a lost signal) before the stop is settled without them.
+    if (host.phase === 'ask' && everyoneIn()) {
+      const stop = host.i, round = host.round;
+      clearTimeout(host.returnTimer);
+      host.returnTimer = setTimeout(() => {
+        if (host && host.phase === 'ask' && host.i === stop && host.round === round && everyoneIn()) settle();
+      }, RETURN);
+    }
+  }
+
+  const everyoneIn = () => [...host.players.values()].every((p) => !p.here || p.pick !== undefined);
+
+  function lock(id, msg) {
+    if (!host || host.phase !== 'ask' || msg.i !== host.i || msg.round !== host.round) return;
+    const p = host.players.get(id);
+    if (!p || p.pick !== undefined) return;
+    const prompt = BY_ID.get(host.ids[host.i]);
+    p.pick = Number.isInteger(msg.a) && msg.a >= 0 && msg.a < prompt.answers.length ? msg.a : -1;
+    if (everyoneIn()) settle(); else publish();
+  }
+
+  function hostStart() {
+    if (!host || host.players.size < 2) return;
+    host.round++;
+    host.ids = BywayKit.drawPrompts(STOPS).map((p) => p.id);
+    host.i = 0;
+    for (const p of [...host.players.values()]) {
+      if (!p.here) { host.players.delete(p.pid); continue; }
+      p.score = 0;
+      p.results = [];
+    }
+    beginAsk();
+  }
+
+  function beginAsk() {
+    host.phase = 'ask';
+    for (const p of host.players.values()) p.pick = undefined;
+    host.deadline = Date.now() + SECONDS * 1000;
+    clearTimeout(host.timer);
+    host.timer = setTimeout(() => { if (host && host.phase === 'ask') settle(); }, SECONDS * 1000 + GRACE);
+    publish();
+  }
+
+  function settle() {
+    clearTimeout(host.timer);
+    clearTimeout(host.returnTimer);
+    const prompt = BY_ID.get(host.ids[host.i]);
+    const crowd = new Map();
+    for (const p of host.players.values()) {
+      if (p.pick === undefined) p.pick = -1;
+      if (p.pick >= 0) crowd.set(p.pick, (crowd.get(p.pick) || []).concat(p));
+    }
+    for (const p of host.players.values()) {
+      let pts = 0, shared = [];
+      if (p.pick >= 0) {
+        const full = TIERS[prompt.answers[p.pick].tier].points;
+        shared = crowd.get(p.pick).filter((o) => o !== p).map((o) => o.name);
+        pts = shared.length ? split(full) : full;
+      }
+      p.score += pts;
+      p.results[host.i] = { a: p.pick, pts, shared };
+    }
+    host.phase = 'reveal';
+    publish();
+  }
+
+  function hostNext() {
+    if (!host || host.phase !== 'reveal') return;
+    if (host.i < STOPS - 1) { host.i++; beginAsk(); }
+    else { host.phase = 'final'; publish(); }
+  }
+
+  function hostAgain() {
+    if (!host || host.phase !== 'final') return;
+    host.phase = 'lobby';
+    for (const p of [...host.players.values()]) if (!p.here) host.players.delete(p.pid);
+    publish();
+  }
+
+  function publish() {
+    snap = {
+      t: 'snap', code, host: pid, phase: host.phase, round: host.round, i: host.i, ids: host.ids, seconds: SECONDS,
+      left: host.phase === 'ask' ? Math.max(0, host.deadline - Date.now()) : 0,
+      players: [...host.players.values()].map((p) => ({
+        pid: p.pid, name: p.name, score: p.score, here: p.here,
+        locked: host.phase === 'ask' && p.pick !== undefined,
+        results: p.results,
+      })),
+    };
+    for (const p of host.players.values()) {
+      if (p.conn && p.conn.open) { try { p.conn.send(snap); } catch { /* they will resync on the next change */ } }
+    }
+    render();
+  }
+
+  // ---------- entering and leaving ----------
+
+  function enter() {
+    retries = 0;
+    viewKey = '';
+    document.body.classList.add('in-convoy');
+    BywayKit.setGuard(() => {
+      if (!confirm(role === 'host' ? 'End the convoy for everyone?' : 'Leave the convoy?')) return false;
+      teardown();
+      return true;
+    });
+  }
+
+  function teardown(keepSession) {
+    clearInterval(ticker);
+    clearTimeout(retryTimer);
+    if (host) {
+      clearTimeout(host.timer);
+      clearTimeout(host.returnTimer);
+      for (const p of host.players.values()) {
+        if (p.conn && p.conn.open) { try { p.conn.send({ t: 'end' }); } catch { /* gone already */ } }
+      }
+    } else if (link && link.open) {
+      try { link.send({ t: 'bye' }); } catch { /* gone already */ }
+    }
+    const old = peer;
+    if (old) setTimeout(() => old.destroy(), 400);   // give the goodbye a moment to leave
+    role = null; peer = null; host = null; link = null; snap = null; mine = null;
+    who.clear();
+    viewKey = '';
+    onPeerError = null;
+    if (!keepSession) session.set('convoy', null);
+    document.body.classList.remove('in-convoy');
+    BywayKit.setGuard(null);
+  }
+
+  function leave() {
+    if (!confirm(role === 'host' ? 'End the convoy for everyone?' : 'Leave the convoy?')) return;
+    teardown();
+    BywayKit.home();
+  }
+
+  function over(message) {
+    const last = snap;
+    teardown();
+    view('home',
+      el('div', { class: 'eyebrow', text: 'Convoy over' }),
+      el('h2', { class: 'small', text: message }),
+      last && last.phase !== 'lobby' ? standings(last.players, last) : null,
+      el('div', { class: 'cta' },
+        el('button', { type: 'button', class: 'primary', id: 'backBtn', text: 'Back to Byway', onclick: BywayKit.home })),
+    );
+    document.getElementById('backBtn').focus({ preventScroll: true });
+  }
+
+  // ---------- views ----------
+
+  function open(prefill) {
+    if (role) return;
+    const joinCode = cleanCode(prefill);
+    const invited = joinCode.length === 4;
+    const nameIn = el('input', {
+      type: 'text', id: 'crewName', maxlength: '14', placeholder: 'Your name', autocomplete: 'nickname',
+      value: store.get('name', ''), 'aria-label': 'Your name', enterkeyhint: 'done',
+    });
+    const codeIn = el('input', {
+      type: 'text', id: 'crewCode', maxlength: '4', placeholder: 'ABCD', autocomplete: 'off',
+      autocapitalize: 'characters', spellcheck: 'false', value: joinCode, 'aria-label': 'Convoy code', enterkeyhint: 'go',
+    });
+    const say = el('p', { class: 'say', role: 'status' });
+    const hostBtn = el('button', { type: 'button', class: invited ? 'ghost big' : 'primary', text: 'Start a convoy' });
+    const joinBtn = el('button', { type: 'submit', class: invited ? 'primary' : 'ghost big', text: 'Join' });
+    const joinForm = el('form', { class: 'join' }, codeIn, joinBtn);
+
+    codeIn.addEventListener('input', () => { codeIn.value = cleanCode(codeIn.value); });
+
+    async function go(job, waiting) {
+      const name = cleanName(nameIn.value);
+      if (!name) { say.textContent = 'Add your name first.'; nameIn.focus(); return; }
+      myName = name;
+      store.set('name', name);
+      hostBtn.disabled = joinBtn.disabled = true;
+      say.textContent = waiting;
+      try {
+        await job();
+      } catch (err) {
+        if (role) return;
+        if (!document.body.contains(say)) return;
+        hostBtn.disabled = joinBtn.disabled = false;
+        say.textContent = explain(err);
+      }
+    }
+
+    hostBtn.addEventListener('click', () => go(startHosting, 'Setting up your convoy…'));
+    joinForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const c = cleanCode(codeIn.value);
+      if (c.length !== 4) { say.textContent = 'The code is four letters.'; codeIn.focus(); return; }
+      go(() => startJoining(c), `Looking for convoy ${c}…`);
+    });
+
+    const startWay = el('div', { class: 'way' },
+      el('h3', { text: 'Start one' }),
+      el('p', { text: 'You get a code to send to your friends.' }),
+      hostBtn);
+    const joinWay = el('div', { class: 'way' },
+      el('h3', { text: 'Join one' }),
+      el('p', { text: 'Enter the four-letter code from your host.' }),
+      joinForm);
+
+    view('home convoy-entry',
+      el('div', { class: 'eyebrow', text: 'Play with friends' }),
+      el('h2', { text: invited ? `Join convoy ${joinCode}` : 'Travel in convoy.' }),
+      el('p', { class: 'lede', text: 'Everyone answers the same question at once, each on their own phone or computer. Rarer answers still score more, but pick the same answer as a friend and you split its points.' }),
+      el('label', { class: 'field' }, el('span', { text: 'Your name' }), nameIn),
+      el('div', { class: 'ways' }, invited ? [joinWay, startWay] : [startWay, joinWay]),
+      say,
+      el('div', { class: 'under' },
+        el('button', { type: 'button', class: 'linkish', text: 'Back', onclick: BywayKit.home })),
+    );
+    (nameIn.value ? (invited ? joinBtn : hostBtn) : nameIn).focus({ preventScroll: true });
+  }
+
+  function render() {
+    if (!role || !snap) return;
+    const key = snap.phase + ':' + snap.round + ':' + snap.i;
+    if (snap.phase === 'lobby') { viewKey = key; lobby(); return; }
+    if (key === viewKey) {
+      if (snap.phase === 'ask') refreshCrew();
+      return;
+    }
+    viewKey = key;
+    if (snap.phase === 'ask') ask();
+    else if (snap.phase === 'reveal') reveal();
+    else final();
+  }
+
+  function crewItems() {
+    const asking = snap.phase === 'ask';
+    return snap.players.map((p) => el('li', { class: (asking && p.locked ? 'in' : '') + (p.here ? '' : ' away') },
+      el('span', { class: 'nm', text: p.name }),
+      p.pid === pid ? el('span', { class: 'tag', text: 'you' }) : null,
+      p.pid === snap.host && !asking ? el('span', { class: 'tag', text: 'host' }) : null,
+      !p.here ? el('span', { class: 'tag', text: 'away' }) : null,
+      asking && p.here ? el('span', { class: 'state', text: p.locked ? '✓' : '…', 'aria-label': p.locked ? 'locked in' : 'still thinking' }) : null));
+  }
+
+  function refreshCrew() {
+    const crew = document.getElementById('crew');
+    if (crew) crew.replaceChildren(...crewItems());
+    // A lock sent while the connection was down never arrived: send it again.
+    if (mine && mine.key === viewKey && Number.isInteger(mine.pick) && !me().locked) {
+      send({ t: 'lock', i: snap.i, round: snap.round, a: mine.pick });
+    }
+  }
+
+  function strip(p) {
+    const road = el('div', { class: 'road', 'aria-hidden': 'true' });
+    for (let n = 0; n < STOPS; n++) {
+      if (n) road.append(el('span', { class: 'seg' }));
+      const r = p.results[n];
+      road.append(el('span', { class: 'dot' + (r ? ' done ' + tierClass(tierOf(n, r.a)) : n === snap.i && snap.phase === 'ask' ? ' now' : '') }));
+    }
+    return el('div', { class: 'strip' }, road,
+      el('div', { class: 'score' }, String(p.score), el('small', { text: 'pts' })));
+  }
+
+  function lobby() {
+    const isHost = role === 'host';
+    const enough = snap.players.length >= 2;
+    const canShare = typeof navigator.share === 'function';
+    const startBtn = isHost ? el('button', { type: 'button', class: 'primary', id: 'goBtn', text: 'Start the trip', disabled: !enough, onclick: hostStart }) : null;
+
+    view('home lobby',
+      el('div', { class: 'eyebrow', text: 'Convoy code' }),
+      el('div', { class: 'code', 'aria-label': 'Convoy code ' + code.split('').join(' ') }, code.split('').map((ch) => el('span', { text: ch }))),
+      el('p', { class: 'lede', text: isHost
+        ? 'Send your friends this code or the invite link. They choose “Play with friends” in Byway and join.'
+        : `You're in. ${hostName()} starts the trip when everyone has arrived.` }),
+      el('div', { class: 'invite' },
+        el('button', { type: 'button', class: 'ghost', text: 'Copy invite link', onclick: () => copy(inviteUrl(), 'Invite link copied') }),
+        canShare ? el('button', {
+          type: 'button', class: 'ghost', text: 'Share…',
+          onclick: () => navigator.share({ title: 'Byway convoy', text: `Join my Byway convoy with the code ${code}`, url: inviteUrl() }).catch(() => { /* cancelled */ }),
+        }) : null),
+      el('h3', { class: 'sub', text: `In the convoy · ${snap.players.length} of ${MAX_PLAYERS}` }),
+      el('ul', { class: 'crew', id: 'crew' }, crewItems()),
+      el('div', { class: 'cta' },
+        startBtn,
+        el('span', { class: 'meta', text: isHost
+          ? (enough ? `${STOPS} stops · ${snap.seconds} seconds each` : 'Waiting for at least one friend to join…')
+          : `Waiting for ${hostName()} to start…` })),
+      el('div', { class: 'under' },
+        el('button', { type: 'button', class: 'linkish', text: isHost ? 'End convoy' : 'Leave convoy', onclick: leave })),
+    );
+    if (startBtn && enough) startBtn.focus({ preventScroll: true });
+  }
+
+  function ask() {
+    const stop = snap.i, round = snap.round, key = viewKey;
+    const p = BY_ID.get(snap.ids[stop]);
+    const self = me();
+    mine = { key, pick: self.locked ? 'sent' : undefined };
+
+    const input = el('input', {
+      type: 'text', id: 'answer', placeholder: 'Type an answer…', autocomplete: 'off',
+      autocapitalize: 'off', spellcheck: 'false', 'aria-label': p.q, enterkeyhint: 'go',
+    });
+    const say = el('p', { class: 'say', role: 'status' });
+    const form = el('form', { class: 'answer' }, input, el('button', { type: 'submit', class: 'primary', text: 'Lock in' }));
+    const slot = el('div', { class: 'slot' }, form);
+    const fill = el('div', { class: 'fill' });
+    const secs = el('span', { class: 'secs', text: String(Math.ceil(snap.left / 1000)) });
+    const clock = el('div', { class: 'clock' }, el('div', { class: 'track' }, fill), secs);
+    const passBtn = el('button', { type: 'button', class: 'linkish', text: 'Pass on this stop', onclick: () => lockIn(-1) });
+
+    function showLocked(pick, why) {
+      slot.replaceChildren(el('div', { class: 'locked' },
+        el('b', { text: Number.isInteger(pick) && pick >= 0 ? p.answers[pick].name : pick === 'sent' ? 'Locked in' : why || 'No answer this stop' }),
+        el('span', { text: 'Waiting for the rest of the convoy…' })));
+      say.textContent = '';
+      passBtn.hidden = true;
+    }
+
+    function lockIn(pick, why) {
+      if (mine.key !== key || mine.pick !== undefined) return;
+      mine.pick = pick;
+      showLocked(pick, why);
+      send({ t: 'lock', i: stop, round, a: pick });
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      const answer = BywayEngine.match(p, text);
+      if (answer) { lockIn(p.answers.indexOf(answer)); return; }
+      say.replaceChildren(el('b', { text: `“${text}”` }), " isn't on the list. Try another.");
+      input.value = '';
+      form.classList.remove('shake');
+      void form.offsetWidth;
+      form.classList.add('shake');
+    });
+
+    view('ask',
+      strip(self),
+      el('div', { class: 'eyebrow', text: `Stop ${stop + 1} of ${STOPS} · Convoy ${code}` }),
+      el('h2', { text: p.q }),
+      clock,
+      slot,
+      say,
+      el('ul', { class: 'crew', id: 'crew' }, crewItems()),
+      el('div', { class: 'under' },
+        el('button', { type: 'button', class: 'linkish', text: role === 'host' ? 'End convoy' : 'Leave convoy', onclick: leave }),
+        passBtn),
+    );
+    if (mine.pick === 'sent') showLocked('sent');
+    else input.focus({ preventScroll: true });
+
+    const limit = snap.seconds * 1000;
+    const end = performance.now() + snap.left;
+    const tick = () => {
+      const left = end - performance.now();
+      if (left <= 0) {
+        clearInterval(ticker);
+        fill.style.transform = 'scaleX(0)';
+        secs.textContent = '0';
+        lockIn(-1, 'Out of time');
+        return;
+      }
+      fill.style.transform = `scaleX(${Math.min(1, left / limit)})`;
+      secs.textContent = String(Math.ceil(left / 1000));
+      clock.classList.toggle('low', left < 5000);
+    };
+    tick();
+    ticker = setInterval(tick, 100);
+  }
+
+  function reveal() {
+    const stop = snap.i;
+    const p = BY_ID.get(snap.ids[stop]);
+    const self = me();
+    const r = self.results[stop] || { a: -1, pts: 0, shared: [] };
+    const last = stop === STOPS - 1;
+    const isHost = role === 'host';
+
+    let verdict;
+    if (r.a >= 0) {
+      const answer = p.answers[r.a];
+      verdict = el('div', { class: 'verdict ' + tierClass(answer.tier) },
+        el('div', { class: 'big', text: '+' + r.pts }),
+        el('div', { class: 'what' },
+          el('div', { class: 'road-name', text: TIERS[answer.tier].name + (r.shared.length ? ' · split' : '') }),
+          el('div', { class: 'yours', text: answer.name }),
+          el('div', { class: 'why', text: r.shared.length
+            ? `${list(r.shared)} took the same road, so its ${TIERS[answer.tier].points} points are halved.`
+            : 'Nobody else took this road: full points.' })));
+    } else {
+      verdict = el('div', { class: 'verdict tx' },
+        el('div', { class: 'big', text: '0' }),
+        el('div', { class: 'what' },
+          el('div', { class: 'road-name', text: 'No answer' }),
+          el('div', { class: 'yours', text: 'Nothing locked in' }),
+          el('div', { class: 'why', text: 'Here is what the convoy found.' })));
+    }
+
+    const order = snap.players.slice().sort((a, b) => (b.results[stop] ? b.results[stop].pts : 0) - (a.results[stop] ? a.results[stop].pts : 0) || a.name.localeCompare(b.name));
+    const picks = el('ul', { class: 'picks' }, order.map((pl) => {
+      const pr = pl.results[stop] || { a: -1, pts: 0, shared: [] };
+      const answer = pr.a >= 0 ? p.answers[pr.a] : null;
+      return el('li', { class: tierClass(answer ? answer.tier : null) + (pl.pid === pid ? ' me' : '') },
+        el('span', { class: 'who', text: pl.name + (pl.pid === pid ? ' (you)' : '') }),
+        el('span', { class: 'ans' }, answer ? `${answer.name} · ${TIERS[answer.tier].name}` : 'No answer',
+          pr.shared.length ? el('span', { class: 'jam', text: 'split' }) : null),
+        el('span', { class: 'pp' }, '+' + pr.pts, el('small', { text: pl.score + ' total' })));
+    }));
+
+    const taken = new Set(snap.players.map((pl) => (pl.results[stop] ? pl.results[stop].a : -1)));
+    const board = el('div', { class: 'board' }, TIERS.map((t, i) => {
+      const rows = p.answers.map((a, n) => ({ a, n })).filter((x) => x.a.tier === i);
+      return el('div', { class: 'row t' + i },
+        el('div', { class: 'lab' }, t.name, el('span', { text: t.points + ' pts' })),
+        el('div', { class: 'chips' }, rows.length
+          ? rows.map((x) => el('span', { class: 'chip' + (x.n === r.a ? ' mine' : taken.has(x.n) ? ' picked' : ''), text: x.a.name }))
+          : el('span', { class: 'chip none', text: 'none' })));
+    }));
+
+    const nextBtn = isHost ? el('button', { type: 'button', class: 'primary', id: 'nextBtn', text: last ? 'Final standings' : 'Next stop', onclick: hostNext }) : null;
+
+    view('reveal',
+      strip(self),
+      el('div', { class: 'eyebrow', text: `Stop ${stop + 1} of ${STOPS} · Convoy ${code}` }),
+      el('p', { class: 'q', text: p.q }),
+      verdict,
+      picks,
+      board,
+      p.note ? el('p', { class: 'note', text: p.note }) : null,
+      el('div', { class: 'next' },
+        isHost ? nextBtn : el('span', { class: 'meta', text: `Waiting for ${hostName()} to drive on…` })),
+    );
+    if (nextBtn) nextBtn.focus({ preventScroll: true });
+  }
+
+  // Shared places for tied scores: 1, 2, 2, 4.
+  function ranked(players) {
+    const sorted = players.slice().sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    return sorted.map((p) => ({ p, place: 1 + sorted.filter((o) => o.score > p.score).length }));
+  }
+
+  function standings(players, from) {
+    return el('ol', { class: 'standings' }, ranked(players).map(({ p, place }) => el('li', { class: (p.pid === pid ? 'me' : '') + (place === 1 ? ' first' : '') },
+      el('span', { class: 'place', text: String(place) }),
+      el('span', { class: 'who', text: p.name + (p.pid === pid ? ' (you)' : '') + (p.here ? '' : ' · left') }),
+      el('span', { class: 'marks', 'aria-hidden': 'true' }, from.ids.map((id, n) => {
+        const r = p.results[n];
+        const tier = r && r.a >= 0 ? BY_ID.get(id).answers[r.a].tier : null;
+        return el('i', { class: tierClass(tier) + (r && r.shared.length ? ' halved' : '') });
+      })),
+      el('span', { class: 'sum', text: String(p.score) }))));
+  }
+
+  function final() {
+    const isHost = role === 'host';
+    const table = ranked(snap.players);
+    const winners = table.filter((x) => x.place === 1).map((x) => x.p);
+    const myPlace = (table.find((x) => x.p.pid === pid) || { place: table.length }).place;
+    const headline = winners.length > 1
+      ? (winners.length === snap.players.length ? 'A dead heat.' : `${list(winners.map((w) => (w.pid === pid ? 'You' : w.name)))} share the lead.`)
+      : winners[0].pid === pid ? 'You led the convoy home.' : `${winners[0].name} led the convoy home.`;
+    const finished = snap;
+
+    view('summary convoy-final',
+      el('div', { class: 'eyebrow', text: `Convoy ${code} · trip complete` }),
+      el('h2', { class: 'headline', text: headline }),
+      standings(snap.players, snap),
+      el('p', { class: 'note', text: 'Each dot is a stop, coloured by the road taken. A ring means the points were split.' }),
+      el('div', { class: 'cta' },
+        isHost ? el('button', { type: 'button', class: 'primary', id: 'againBtn', text: 'Another trip', onclick: hostAgain }) : null,
+        el('button', { type: 'button', class: 'ghost big', text: 'Copy result', onclick: () => shareResult(finished, myPlace) }),
+        el('button', { type: 'button', class: 'ghost big', text: isHost ? 'End convoy' : 'Leave convoy', onclick: leave })),
+      isHost ? null : el('p', { class: 'meta', text: `${hostName()} can start another trip with the same convoy.` }),
+    );
+    const again = document.getElementById('againBtn');
+    if (again) again.focus({ preventScroll: true });
+  }
+
+  function shareResult(from, place) {
+    const marks = ['▁', '▂', '▄', '▆', '█'];
+    const self = from.players.find((p) => p.pid === pid);
+    if (!self) return;
+    const ord = place === 1 ? '1st' : place === 2 ? '2nd' : place === 3 ? '3rd' : place + 'th';
+    const row = from.ids.map((id, n) => {
+      const r = self.results[n];
+      return r && r.a >= 0 ? marks[BY_ID.get(id).answers[r.a].tier] : '·';
+    }).join(' ');
+    copy(`Byway convoy · ${ord} of ${from.players.length} · ${self.score} pts\n${row}`, 'Result copied');
+  }
+
+  // ---------- page lifecycle ----------
+
+  // Closing or leaving the page: tell the others straight away rather than letting them wait.
+  window.addEventListener('pagehide', () => { if (role) teardown(role === 'guest'); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted && !role) BywayKit.home(); });
+
+  // Arriving from an invite link, or back after a reload part-way through a convoy.
+  const invited = cleanCode(new URLSearchParams(location.search).get('convoy'));
+  if (invited.length === 4) {
+    try { history.replaceState(null, '', location.pathname); } catch { /* keeps the address as it is */ }
+    open(invited);
+  } else {
+    const resume = cleanCode(session.get('convoy'));
+    if (resume.length === 4) open(resume);
+  }
+
+  return { open };
+})();
