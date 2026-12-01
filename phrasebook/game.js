@@ -16,7 +16,18 @@
     lat: r[5], lon: r[6], home: r[7],
     entries: r.length > 8 ? r.slice(8, 14) : null,
     romanised: !!r[14],
+    // Its own script for each entry, where the row is romanised. The last entry already
+    // carries both, written as "script (latin)".
+    script: (typeof PHRASEBOOK_SCRIPT !== 'undefined' && PHRASEBOOK_SCRIPT[r[0]]) || null,
   }));
+
+  // Splits an entry into what to show large and the Latin letters to show beneath it.
+  function entryParts(lang, i) {
+    const text = lang.entries[i];
+    if (lang.script && i < lang.script.length) return { main: lang.script[i], latin: text };
+    const both = lang.romanised && /^(.*\S)\s*\((.+)\)$/.exec(text);
+    return both ? { main: both[1], latin: both[2] } : { main: text, latin: '' };
+  }
   const TARGETS = LANGS.filter((l) => l.entries).map((l) => l.id);
   const byName = new Map(LANGS.map((l) => [l.name, l]));
 
@@ -116,6 +127,11 @@
   }
 
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  function entryCell(lang, i) {
+    const { main, latin } = entryParts(lang, i);
+    return el('dd', { lang: 'und' }, el('span', { class: 'native', text: main }), latin ? el('span', { class: 'latin', text: latin }) : null);
+  }
 
   let toastTimer = 0;
   function toast(msg) {
@@ -224,13 +240,13 @@
     $('#entries').replaceChildren(...CLUES.map((label, i) => {
       if (i < shown) {
         return el('div', { class: 'entry' + (i === g.fresh ? ' fresh' : '') },
-          el('dt', { text: label }), el('dd', { text: target.entries[i], lang: 'und' }));
+          el('dt', { text: label }), entryCell(target, i));
       }
       const after = i; // entry i appears once i guesses have missed
       return el('div', { class: 'entry locked' },
         el('dt', { text: label }), el('dd', { text: `after ${plural(after, 'miss', 'misses')}` }));
     }));
-    $('#romNote').hidden = !target.romanised || shown >= CLUES.length;
+    $('#romNote').hidden = !target.romanised;
 
     const list = $('#guessList');
     if (!g.guesses.length) {

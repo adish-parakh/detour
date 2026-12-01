@@ -124,6 +124,7 @@ button:disabled { cursor: default; opacity: .5; }
 }
 .entry dt { font-family: var(--serif); font-style: italic; color: var(--muted); font-size: 15px; }
 .entry dd { margin: 0; font-family: var(--serif); font-size: clamp(21px, 4.6vw, 27px); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.entry dd .latin { display: block; font-size: 14.5px; font-weight: 500; font-style: italic; color: var(--muted); margin-top: 2px; }
 .entry.fresh dd { animation: ink .6s ease both; }
 .entry.locked dd { font-family: var(--sans); font-size: 13px; font-weight: 600; color: var(--muted); }
 .entry.locked dd::before { content: ""; display: inline-block; width: 4.5em; height: .7em; margin-right: 10px; border-radius: 99px; background: var(--rule); vertical-align: baseline; }
