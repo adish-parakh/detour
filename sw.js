@@ -1,0 +1,95 @@
+// Detour offline support.
+// Own files: fresh from the network when there is one, otherwise the saved copy.
+// Libraries, map data and fonts from other sites never change, so the saved copy is used first.
+
+const CACHE = 'detour-v2';
+
+const OWN = [
+  './',
+  'index.html',
+  'hub.css',
+  'hub.js',
+  'icon.svg',
+  'manifest.webmanifest',
+  'icons/icon-180.png',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'overland/index.html',
+  'overland/style.css',
+  'overland/game.js',
+  'byway/index.html',
+  'byway/style.css',
+  'byway/prompts.js',
+  'byway/engine.js',
+  'byway/game.js',
+  'tumbler/index.html',
+  'phrasebook/index.html',
+  'phrasebook/style.css',
+  'phrasebook/data.js',
+  'phrasebook/game.js',
+];
+
+// What Overland loads from other sites.
+const SCRIPTS = [
+  'https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js',
+];
+const DATA = ['https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(OWN);
+    // Best effort: the app still installs if a library can't be fetched right now.
+    await Promise.allSettled([
+      ...SCRIPTS.map(async (url) => {
+        const request = new Request(url, { mode: 'no-cors' });
+        await cache.put(request, await fetch(request));
+      }),
+      ...DATA.map((url) => cache.add(url)),
+    ]);
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter((n) => n.startsWith('detour-') && n !== CACHE).map((n) => caches.delete(n)));
+    await self.clients.claim();
+  })());
+});
+
+async function networkFirst(request) {
+  const cache = await caches.open(CACHE);
+  try {
+    const response = await fetch(request);
+    if (response.ok) cache.put(request, response.clone());
+    return response;
+  } catch (err) {
+    const saved = await cache.match(request, { ignoreSearch: true });
+    if (saved) return saved;
+    if (request.mode === 'navigate') {
+      const home = await cache.match('index.html');
+      if (home) return home;
+    }
+    throw err;
+  }
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE);
+  const saved = await cache.match(request);
+  if (saved) return saved;
+  const response = await fetch(request);
+  if (response.ok || response.type === 'opaque') cache.put(request, response.clone());
+  return response;
+}
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  event.respondWith(url.origin === self.location.origin ? networkFirst(request) : cacheFirst(request));
+});

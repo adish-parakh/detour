@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overland — a border-crossing route puzzle</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <a class="hub-link" href="../index.html" title="All games" aria-label="All games"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></a>
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="8" cy="29" r="5"/>
+      <path d="M12 25 C18 14, 22 26, 28 13" />
+      <circle cx="31" cy="10" r="5" class="ring"/>
+    </svg>
+    <h1>Overland</h1>
+    <span class="tag">Cross the world one border at a time</span>
+  </div>
+  <nav class="actions">
+    <div class="seg" role="group" aria-label="Game mode">
+      <button type="button" data-mode="daily" aria-pressed="true">Daily</button>
+      <button type="button" data-mode="free" aria-pressed="false">Free play</button>
+    </div>
+    <button type="button" class="ghost" id="statsBtn">Stats</button>
+    <button type="button" class="ghost" id="helpBtn">How to play</button>
+  </nav>
+</header>
+
+<main>
+  <section class="mapwrap" aria-label="Map">
+    <svg id="map" role="img" aria-label="World map showing your route so far">
+      <g id="zoomLayer">
+        <path class="grat" id="grat"/>
+        <path class="land" id="land"/>
+        <g id="countries"></g>
+        <path class="route-line" id="routeLine"/>
+      </g>
+      <g id="labels"></g>
+    </svg>
+    <div class="mapctl">
+      <button type="button" id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button>
+      <button type="button" id="zoomOut" title="Zoom out" aria-label="Zoom out">−</button>
+      <button type="button" id="zoomFit" title="Fit route" aria-label="Fit route">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
+      </button>
+    </div>
+    <label class="coast"><input type="checkbox" id="coastToggle" checked> Coastlines</label>
+    <div id="loading" class="loading">
+      <div>
+        <p id="loadingText">Charting the world…</p>
+        <button type="button" id="retryBtn" hidden>Try again</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="ticket">
+      <div class="ticket-head" id="ticketHead">Route</div>
+      <div class="route">
+        <div class="leg">
+          <span class="k">From</span>
+          <span class="v" id="fromName">—</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="leg end">
+          <span class="k">To</span>
+          <span class="v" id="toName">—</span>
+        </div>
+      </div>
+      <p class="brief" id="brief"></p>
+    </div>
+
+    <div class="meter">
+      <div class="pips" id="pips" aria-hidden="true"></div>
+      <span class="count" id="count"></span>
+    </div>
+
+    <form id="guessForm" autocomplete="off">
+      <div class="combo">
+        <input id="guess" type="text" placeholder="Name a country…" role="combobox"
+               aria-autocomplete="list" aria-controls="suggest" aria-expanded="false"
+               spellcheck="false" autocapitalize="words" autocomplete="off" disabled>
+        <ul id="suggest" role="listbox" hidden></ul>
+      </div>
+      <button type="submit" class="primary" id="goBtn" disabled>Cross</button>
+    </form>
+
+    <div class="tools">
+      <button type="button" class="ghost" id="hintBtn" disabled>Hint</button>
+      <span class="free-only">
+        <select id="difficulty" aria-label="Route length">
+          <option value="short">Short hop</option>
+          <option value="medium" selected>Journey</option>
+          <option value="long">Expedition</option>
+        </select>
+        <button type="button" class="ghost" id="newBtn">New route</button>
+      </span>
+    </div>
+
+    <div id="result" class="result" hidden></div>
+
+    <ol id="guessList" class="guesses" aria-label="Your guesses"></ol>
+
+    <footer class="legend">
+      <span><i class="sw advance"></i>Closer</span>
+      <span><i class="sw detour"></i>Detour</span>
+      <span><i class="sw off"></i>Off course</span>
+    </footer>
+  </aside>
+</main>
+
+<dialog id="helpDlg">
+  <form method="dialog">
+    <h2>How to play</h2>
+    <p>You get two countries. Travel from one to the other <strong>overland</strong>: name countries until an unbroken chain of land borders links the start to the destination.</p>
+    <ul class="rules">
+      <li><i class="sw advance"></i><span><strong>Closer</strong> — this country shortens the route you still have to find.</span></li>
+      <li><i class="sw detour"></i><span><strong>Detour</strong> — it can be part of a route, but costs one or two extra stops.</span></li>
+      <li><i class="sw off"></i><span><strong>Off course</strong> — three or more stops out of the way, or no land link at all.</span></li>
+    </ul>
+    <p>You may name countries in any order. Every guess counts, and you get a few more guesses than the shortest route needs. Sea crossings, bridges and tunnels don't count — only shared land borders do.</p>
+    <p><strong>Daily</strong> gives everyone the same route each day. <strong>Free play</strong> deals as many routes as you like, in three lengths. Stuck? <strong>Hint</strong> outlines a country you need on the map.</p>
+    <div class="dlg-actions"><button class="primary" value="ok">Set off</button></div>
+  </form>
+</dialog>
+
+<dialog id="statsDlg">
+  <form method="dialog">
+    <h2>Daily stats</h2>
+    <div class="statgrid" id="statGrid"></div>
+    <h3>Guesses over the shortest route</h3>
+    <div class="dist" id="statDist"></div>
+    <div class="dlg-actions"><button class="primary" value="ok">Close</button></div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

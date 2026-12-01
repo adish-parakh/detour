@@ -1,0 +1,22 @@
+{
+  "name": "Detour",
+  "short_name": "Detour",
+  "description": "Four small puzzle games: Overland, Byway, Tumbler and Phrasebook.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2efe6",
+  "theme_color": "#18202b",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Overland", "url": "./overland/index.html" },
+    { "name": "Byway", "url": "./byway/index.html" },
+    { "name": "Tumbler", "url": "./tumbler/index.html" },
+    { "name": "Phrasebook", "url": "./phrasebook/index.html" }
+  ]
+}

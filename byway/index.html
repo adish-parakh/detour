@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Byway — take the answer less travelled</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="lead">
+  <a class="hub-link" href="../index.html" title="All games" aria-label="All games"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></a>
+  <button type="button" class="brand" id="homeBtn" aria-label="Byway home">
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+      <rect x="2" y="2" width="36" height="36" rx="9"/>
+      <path class="main" d="M20 34 V8"/>
+      <path class="side" d="M20 26 C20 18, 30 19, 30 9"/>
+    </svg>
+    <span>Byway</span>
+  </button>
+  </div>
+  <nav class="actions">
+    <button type="button" class="ghost" id="clockBtn" aria-pressed="true"></button>
+    <button type="button" class="ghost" id="statsBtn">Stats</button>
+    <button type="button" class="ghost" id="helpBtn">How to play</button>
+  </nav>
+</header>
+
+<main>
+  <section id="stage" class="stage" aria-live="polite"></section>
+</main>
+
+<dialog id="helpDlg">
+  <form method="dialog">
+    <h2>How to play</h2>
+    <p>Each trip has six stops. Every stop asks an open question with many right answers, and you type one.</p>
+    <p><strong>The less obvious your answer, the more it scores.</strong> Answers are sorted into five roads:</p>
+    <ul class="ladder" id="helpLadder"></ul>
+    <p>A wrong answer costs nothing but time, so keep trying until the clock runs out. Small typos are forgiven. Switch the clock off for a relaxed game.</p>
+    <p>There is no daily limit: start as many trips as you like. Questions don't repeat until you have seen them all.</p>
+    <div class="dlg-actions"><button class="primary" value="ok">Got it</button></div>
+  </form>
+</dialog>
+
+<dialog id="statsDlg">
+  <form method="dialog">
+    <h2>Your trips</h2>
+    <div class="statgrid" id="statGrid"></div>
+    <h3>Answers by road</h3>
+    <div class="dist" id="statDist"></div>
+    <div class="dlg-actions">
+      <button type="button" class="ghost" id="resetBtn">Reset</button>
+      <button class="primary" value="ok">Close</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="prompts.js"></script>
+<script src="engine.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

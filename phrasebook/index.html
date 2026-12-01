@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Phrasebook — whose words are these?</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="lead">
+    <a class="hub-link" href="../index.html" title="All games" aria-label="All games"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></a>
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+      <path class="cover" d="M7 6h20a6 6 0 0 1 6 6v22H13a6 6 0 0 1-6-6z"/>
+      <path class="rule" d="M14 14h12M14 20h12M14 26h7"/>
+    </svg>
+    <h1>Phrasebook</h1>
+  </div>
+  <nav class="actions">
+    <div class="seg" role="group" aria-label="Game mode">
+      <button type="button" data-mode="daily" aria-pressed="true">Daily</button>
+      <button type="button" data-mode="free" aria-pressed="false">Free play</button>
+    </div>
+    <button type="button" class="ghost" id="statsBtn">Stats</button>
+    <button type="button" class="ghost" id="helpBtn">How to play</button>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section class="page" aria-label="Phrasebook page">
+    <div class="page-head">
+      <span id="pageTitle">Daily page</span>
+      <span id="pageCount"></span>
+    </div>
+    <h2>Whose words are these?</h2>
+    <dl class="entries" id="entries"></dl>
+    <p class="rom" id="romNote" hidden>Written here in Latin letters. Its own script appears in the last entry.</p>
+  </section>
+
+  <form id="guessForm" autocomplete="off">
+    <div class="combo">
+      <input id="guess" type="text" placeholder="Name a language…" role="combobox"
+             aria-autocomplete="list" aria-controls="suggest" aria-expanded="false"
+             spellcheck="false" autocapitalize="words" autocomplete="off">
+      <ul id="suggest" role="listbox" hidden></ul>
+    </div>
+    <button type="submit" class="primary" id="goBtn">Guess</button>
+  </form>
+
+  <div id="result" class="result" hidden></div>
+
+  <ol id="guessList" class="guesses" aria-label="Your guesses"></ol>
+
+  <div class="tools free-only">
+    <button type="button" class="ghost" id="newBtn">New page</button>
+  </div>
+
+  <footer class="legend" aria-label="How to read a guess">
+    <span><i class="kin k1"></i>Same family</span>
+    <span><i class="kin k2"></i>Same branch</span>
+    <span><i class="kin k3"></i>Same group</span>
+    <span><svg class="mini-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M6 11l6-6 6 6"/></svg>Way to its homeland</span>
+  </footer>
+</main>
+
+<dialog id="helpDlg">
+  <form method="dialog">
+    <h2>How to play</h2>
+    <p>A page from a phrasebook has lost its cover. Work out which language it is in six guesses.</p>
+    <p>You start with one everyday word. <strong>Every wrong guess reveals another entry</strong>, ending with what the language calls itself.</p>
+    <p>Each guess also tells you two things about the language you named:</p>
+    <ul class="rules">
+      <li><i class="kin k1"></i><span><strong>How closely it is related</strong> — the same family (Indo-European), the same branch (Germanic) or the same group (North Germanic).</span></li>
+      <li><svg class="mini-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M6 11l6-6 6 6"/></svg><span><strong>How far and which way</strong> the mystery language's homeland lies from the homeland of your guess.</span></li>
+    </ul>
+    <p>Homelands are where a language comes from, not everywhere it is spoken: Spanish points to Spain. Languages with no known relatives, such as Basque, never match on family.</p>
+    <p><strong>Daily</strong> is the same page for everyone. <strong>Free play</strong> deals as many pages as you like.</p>
+    <div class="dlg-actions"><button class="primary" value="ok">Open the book</button></div>
+  </form>
+</dialog>
+
+<dialog id="statsDlg">
+  <form method="dialog">
+    <h2>Daily stats</h2>
+    <div class="statgrid" id="statGrid"></div>
+    <h3>Guesses needed</h3>
+    <div class="dist" id="statDist"></div>
+    <div class="dlg-actions"><button class="primary" value="ok">Close</button></div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="data.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
