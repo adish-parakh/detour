@@ -863,14 +863,7 @@ var BywayConvoy = (() => {
     }));
 
     const taken = new Set(snap.players.map((pl) => (pl.results[stop] ? pl.results[stop].a : -1)));
-    const board = el('div', { class: 'board' }, TIERS.map((t, i) => {
-      const rows = p.answers.map((a, n) => ({ a, n })).filter((x) => x.a.tier === i);
-      return el('div', { class: 'row t' + i },
-        el('div', { class: 'lab' }, t.name, el('span', { text: t.points + ' pts' })),
-        el('div', { class: 'chips' }, rows.length
-          ? rows.map((x) => el('span', { class: 'chip' + (x.n === r.a ? ' mine' : taken.has(x.n) ? ' picked' : ''), text: x.a.name }))
-          : el('span', { class: 'chip none', text: 'none' })));
-    }));
+    const board = BywayKit.board(p, r.a, taken);
 
     const nextBtn = isHost ? el('button', { type: 'button', class: 'primary', id: 'nextBtn', text: last ? 'Final standings' : 'Next stop', onclick: hostNext }) : null;
 

@@ -270,6 +270,9 @@ dialog .ladder { margin: 0 0 14px; }
   background: color-mix(in srgb, var(--tc) 8%, var(--card));
 }
 .chip.mine { background: var(--tc); border-color: var(--tc); color: #fff; font-weight: 700; }
+.board-head { margin: 0 0 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.chip.more { cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 700; color: var(--tc); border-style: dashed; background: none; }
+.chip.more:hover { background: color-mix(in srgb, var(--tc) 14%, var(--card)); }
 .chip.none { border-style: dashed; color: var(--muted); background: none; }
 .note { font-size: 13.5px; color: var(--muted); margin: 12px 0 0; }
 .next { display: flex; justify-content: flex-end; margin-top: 20px; }

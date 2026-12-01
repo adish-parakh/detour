@@ -103,6 +103,33 @@
       el('div', { class: 'score' }, String(tripScore()), el('small', { text: 'pts' })));
   }
 
+  // The full answer list for a stop. Lists run to hundreds, so each road shows its first
+  // few answers (plus any that were picked) and unfolds on request.
+  const SHOWN = 14;
+  function board(p, mineIdx, pickedIdx) {
+    const picked = pickedIdx || new Set();
+    return el('div', { class: 'board' },
+      el('p', { class: 'board-head', text: `${p.answers.length} accepted answers` + (p.open ? ' (a long list, but this category has no fixed end)' : '') }),
+      TIERS.map((t, i) => {
+        const rows = p.answers.map((a, n) => ({ a, n })).filter((x) => x.a.tier === i);
+        const chip = (x) => el('span', { class: 'chip' + (x.n === mineIdx ? ' mine' : picked.has(x.n) ? ' picked' : ''), text: x.a.name });
+        const chips = el('div', { class: 'chips' });
+        if (!rows.length) chips.append(el('span', { class: 'chip none', text: 'none' }));
+        else if (rows.length <= SHOWN + 3) chips.append(...rows.map(chip));
+        else {
+          const chosen = rows.filter((x) => x.n === mineIdx || picked.has(x.n));
+          const first = rows.filter((x) => !chosen.includes(x)).slice(0, Math.max(0, SHOWN - chosen.length));
+          const rest = rows.filter((x) => !chosen.includes(x) && !first.includes(x));
+          const more = el('button', { type: 'button', class: 'chip more', text: `+${rest.length} more` });
+          more.addEventListener('click', () => { more.replaceWith(...rest.map(chip)); });
+          chips.append(...chosen.map(chip), ...first.map(chip), more);
+        }
+        return el('div', { class: 'row t' + i },
+          el('div', { class: 'lab' }, t.name, el('span', { text: `${t.points} pts · ${rows.length}` })),
+          chips);
+      }));
+  }
+
   function show(cls, ...kids) {
     clearInterval(ticker);
     stage.className = 'stage ' + cls;
@@ -118,7 +145,7 @@
     show('home',
       el('div', { class: 'eyebrow', text: 'Unlimited trivia trips' }),
       el('h2', { text: 'Take the answer less travelled.' }),
-      el('p', { class: 'lede', text: 'Every stop has many right answers. Anyone can say the obvious one. The rarer yours is, the more it scores.' }),
+      el('p', { class: 'lede', text: `Every stop is a broad question with dozens or hundreds of right answers. Anyone can say the obvious one. The rarer yours is, the more it scores. ${PROMPTS.length} questions, ${PROMPTS.reduce((n, p) => n + p.answers.length, 0).toLocaleString()} answers.` }),
       el('ul', { class: 'ladder' }, ladder()),
       el('div', { class: 'cta' },
         el('button', { type: 'button', class: 'primary', id: 'startBtn', text: 'Start a trip', onclick: startTrip }),
@@ -216,14 +243,6 @@
           el('div', { class: 'why', text: 'Here is what would have counted.' })));
     }
 
-    const board = el('div', { class: 'board' }, TIERS.map((t, i) => {
-      const list = p.answers.filter((a) => a.tier === i);
-      return el('div', { class: 'row t' + i },
-        el('div', { class: 'lab' }, t.name, el('span', { text: t.points + ' pts' })),
-        el('div', { class: 'chips' }, list.length
-          ? list.map((a) => el('span', { class: 'chip' + (a === r.answer ? ' mine' : ''), text: a.name }))
-          : el('span', { class: 'chip none', text: 'none' })));
-    }));
 
     const nextBtn = el('button', {
       type: 'button', class: 'primary', id: 'nextBtn', text: last ? 'See the trip' : 'Next stop',
@@ -235,7 +254,7 @@
       el('div', { class: 'eyebrow', text: `Stop ${trip.i + 1} of ${STOPS}` }),
       el('p', { class: 'q', text: p.q }),
       verdict,
-      board,
+      board(p, r.answer ? p.answers.indexOf(r.answer) : -1),
       p.note ? el('p', { class: 'note', text: p.note }) : null,
       el('div', { class: 'next' }, nextBtn),
     );
@@ -344,7 +363,7 @@
 
   // What the convoy (multiplayer) script needs from this one.
   window.BywayKit = {
-    el, show, toast, store, PROMPTS, TIERS, STOPS, tierClass, drawPrompts, home,
+    el, show, toast, store, PROMPTS, TIERS, STOPS, tierClass, drawPrompts, home, board,
     setGuard(fn) { guard = fn; },
   };
 

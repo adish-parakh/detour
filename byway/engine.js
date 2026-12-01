@@ -19,6 +19,8 @@ var BywayEngine = (() => {
       .normalize('NFD').replace(/[̀-ͯ]/g, '')
       .toLowerCase()
       .replace(/&/g, ' and ')
+      .replace(/\+/g, ' plus ')
+      .replace(/#/g, ' sharp ')
       .replace(/['’.]/g, '')
       .split(/[^a-z0-9]+/)
       .filter(Boolean);
@@ -47,10 +49,11 @@ var BywayEngine = (() => {
           const key = t.join('');
           if (key && !taken.has(key)) { taken.add(key); keys.push(key); }
         }
-        answers.push({ name: forms[0], tier, keys, formTokens });
+        // An answer listed twice (or under a spelling already taken) is kept only once.
+        if (keys.length) answers.push({ name: forms[0], tier, keys, formTokens });
       }
     });
-    return { id: hash(raw.q), q: raw.q, note: raw.note || '', names: !!raw.names, drop, answers };
+    return { id: hash(raw.q), q: raw.q, note: raw.note || '', names: !!raw.names, open: !!raw.open, drop, answers };
   }
 
   // Edit distance counting a swap of two neighbouring letters as one slip; gives up past `max`.
@@ -81,7 +84,15 @@ var BywayEngine = (() => {
     if (!typed.length) return null;
     const key = typed.join('');
 
-    for (const a of prompt.answers) if (a.keys.includes(key)) return a;
+    const exact = (k) => prompt.answers.find((a) => a.keys.includes(k)) || null;
+    let hit = exact(key);
+    if (hit) return hit;
+
+    // Plurals: "lemons" for Lemon, "peaches" for Peach, "cherries" for Cherry.
+    if (key.length > 3 && key.endsWith('s')) {
+      hit = exact(key.slice(0, -1)) || (key.endsWith('es') ? exact(key.slice(0, -2)) : null) || (key.endsWith('ies') ? exact(key.slice(0, -3) + 'y') : null);
+      if (hit) return hit;
+    }
 
     if (prompt.names) {
       // "Kennedy" or "John Kennedy" for "John F. Kennedy".
@@ -99,7 +110,8 @@ var BywayEngine = (() => {
     let best = null, bestD = slack + 1;
     for (const a of prompt.answers) {
       for (const k of a.keys) {
-        if (/\d/.test(k) || k.length < 5) continue;
+        // A slip in the very first letter is rare, and allowing it confuses near neighbours.
+        if (/\d/.test(k) || k.length < 5 || k[0] !== key[0]) continue;
         const d = distance(key, k, slack);
         if (d < bestD) { bestD = d; best = a; }
       }
