@@ -1,9 +1,13 @@
 // Byway convoys: the same trip with friends, each on their own device.
 //
-// One player hosts. Everyone else connects straight to the host's browser (WebRTC, set up
-// through the free public PeerJS service). The host keeps the one true copy of the game and
-// sends every player a full snapshot after each change, so a player who drops and comes back
-// simply picks up the latest snapshot.
+// One player hosts. The host keeps the one true copy of the game and sends every player a
+// full snapshot after each change, so a player who drops and comes back simply picks up the
+// latest snapshot.
+//
+// Players reach the host one of two ways. First choice is a direct browser-to-browser link
+// (WebRTC, set up through the free public PeerJS service). Many phone and school networks
+// block those, so anyone who can't get one falls back to a relay: short messages posted to
+// and read from the free public ntfy.sh service, which is ordinary web traffic.
 
 var BywayConvoy = (() => {
   'use strict';
@@ -15,9 +19,12 @@ var BywayConvoy = (() => {
   const RETURN = 8000;         // how long a stop waits for a player who dropped out mid-question
   const MAX_PLAYERS = 8;
   const PEER_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js';
-  const PREFIX = 'byway-convoy-1-';
+  const PREFIX = 'byway-convoy-2-';
+  const RELAY = 'https://ntfy.sh/';
+  const DIRECT_WAIT = 7000;    // how long a joiner tries for a direct link before using the relay
   const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';   // no I or O: they read as 1 and 0
 
+  const FORCE_RELAY = new URLSearchParams(location.search).has('relay');
   const BY_ID = new Map(PROMPTS.map((p) => [p.id, p]));
 
   // Players must hold the same question bank, or answer numbers would mean different things.
@@ -83,6 +90,12 @@ var BywayConvoy = (() => {
 
   const me = () => snap.players.find((p) => p.pid === pid) || { pid, name: myName, score: 0, results: [], here: true, locked: false };
   const hostName = () => (snap.players.find((p) => p.pid === snap.host) || { name: 'the host' }).name;
+  // Names of the other players who gave the same answer at a stop.
+  function sharers(players, stop, p) {
+    const r = p.results[stop];
+    if (!r || r.a < 0) return [];
+    return players.filter((o) => o.pid !== p.pid && o.results[stop] && o.results[stop].a === r.a).map((o) => o.name);
+  }
   const tierOf = (stop, a) => (a >= 0 ? BY_ID.get(snap.ids[stop]).answers[a].tier : null);
 
   function copy(text, done) {
@@ -91,6 +104,33 @@ var BywayConvoy = (() => {
     } else {
       toast(text);
     }
+  }
+
+  // ---------- the relay ----------
+  // Two channels per convoy: "up" carries players' messages to the host, "dn" carries the
+  // host's messages to the players.
+
+  const channel = (dir) => 'byway-convoy-2-' + code.toLowerCase() + '-' + dir;
+
+  function relaySend(dir, msg) {
+    try {
+      return fetch(RELAY + channel(dir), { method: 'POST', body: JSON.stringify(msg), keepalive: true }).catch(() => { /* the next snapshot or hello makes up for it */ });
+    } catch { return Promise.resolve(); }
+  }
+
+  function relayListen(dir, onMessage, onOpen) {
+    const es = new EventSource(RELAY + channel(dir) + '/sse');
+    es.onmessage = (e) => {
+      let msg = null;
+      try {
+        const wrapped = JSON.parse(e.data);
+        if (wrapped.event !== 'message') return;
+        msg = JSON.parse(wrapped.message);
+      } catch { return; }
+      if (msg && typeof msg === 'object') onMessage(msg);
+    };
+    if (onOpen) es.onopen = onOpen;
+    return es;
   }
 
   // ---------- connecting ----------
@@ -133,42 +173,54 @@ var BywayConvoy = (() => {
     if (type === 'full') return `That convoy is full (${MAX_PLAYERS} travellers).`;
     if (type === 'old') return 'You and the host have different versions of Byway. Both of you refresh the page, then try again.';
     if (type === 'browser-incompatible') return "This browser can't make the direct connection a convoy needs.";
-    return "Couldn't connect. Some school and work networks block this kind of connection; try another network.";
+    return "Couldn't connect. Check your internet connection and try again.";
   }
 
   async function startHosting() {
-    await loadPeer();
-    let made = null, lastErr = null;
-    for (let n = 0; n < 4 && !made; n++) {
-      const tryCode = randomCode();
-      try { made = await openPeer(PREFIX + tryCode); code = tryCode; }
-      catch (err) { lastErr = err; if (!err || err.type !== 'unavailable-id') throw err; }
-    }
-    if (!made) throw lastErr;
+    if (!navigator.onLine) throw Object.assign(new Error('offline'), { type: 'offline' });
+    // Direct links are a bonus: if that service can't be reached, the convoy runs on the relay alone.
+    let made = null;
+    code = '';
+    try {
+      await loadPeer();
+      for (let n = 0; n < 4 && !made; n++) {
+        const tryCode = randomCode();
+        try { made = await openPeer(PREFIX + tryCode); code = tryCode; }
+        catch (err) { if (!err || err.type !== 'unavailable-id') throw err; }
+      }
+    } catch { made = null; }
+    if (!made) code = randomCode();
     peer = made;
     role = 'host';
-    host = { players: new Map(), ids: [], i: 0, phase: 'lobby', round: 0, deadline: 0, timer: 0 };
+    host = { players: new Map(), ids: [], i: 0, phase: 'lobby', round: 0, deadline: 0, timer: 0, relay: null, relayTimer: 0 };
     host.players.set(pid, { pid, name: myName, score: 0, results: [], here: true, conn: null, pick: undefined });
-    peer.on('connection', accept);
-    // Losing the sign-up service doesn't break players already connected, but new ones need it back.
-    made.on('disconnected', () => { setTimeout(() => { if (peer === made && !made.destroyed) made.reconnect(); }, 1000); });
-    peer.on('error', () => { /* a guest failing to reach us is their problem to report */ });
+    host.relay = relayListen('up', fromRelay);
+    if (made) {
+      made.on('connection', accept);
+      // Losing the sign-up service doesn't break players already connected, but new ones need it back.
+      made.on('disconnected', () => { setTimeout(() => { if (peer === made && !made.destroyed) made.reconnect(); }, 1000); });
+      made.on('error', () => { /* a guest failing to reach us is their problem to report */ });
+    }
     enter();
     publish();
   }
 
   async function startJoining(joinCode) {
-    await loadPeer();
-    peer = await openPeer();
-    peer.on('error', (err) => { if (onPeerError) onPeerError(err); });
+    if (!navigator.onLine) throw Object.assign(new Error('offline'), { type: 'offline' });
     code = joinCode;
+    let direct = false;
     try {
-      await connect();
+      if (FORCE_RELAY) throw new Error('relay only');
+      await loadPeer();
+      peer = await openPeer();
+      peer.on('error', (err) => { if (onPeerError) onPeerError(err); });
+      await connect(DIRECT_WAIT);
+      direct = true;
     } catch (err) {
-      peer.destroy();
-      peer = null;
-      throw err;
+      if (peer) { peer.destroy(); peer = null; }
+      if (err && (err.type === 'full' || err.type === 'old')) throw err;
     }
+    if (!direct) await connectRelay();
     role = 'guest';
     session.set('convoy', code);
     enter();
@@ -176,7 +228,7 @@ var BywayConvoy = (() => {
   }
 
   // Resolves once the host has sent a first snapshot.
-  function connect() {
+  function connect(wait) {
     return new Promise((resolve, reject) => {
       const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
       let settled = false;
@@ -187,7 +239,7 @@ var BywayConvoy = (() => {
         onPeerError = null;
         if (ok) resolve(); else { try { conn.close(); } catch { /* already closed */ } reject(value); }
       };
-      const timer = setTimeout(() => finish(false, Object.assign(new Error('timeout'), { type: 'timeout' })), 15000);
+      const timer = setTimeout(() => finish(false, Object.assign(new Error('timeout'), { type: 'timeout' })), wait || 15000);
       onPeerError = (err) => { if (err && err.type === 'peer-unavailable') finish(false, err); };
 
       conn.on('open', () => conn.send({ t: 'hello', pid, name: myName, bank: BANK }));
@@ -214,6 +266,54 @@ var BywayConvoy = (() => {
     });
   }
 
+  // The same, through the relay. Used when a direct link can't be made.
+  function connectRelay() {
+    return new Promise((resolve, reject) => {
+      let settled = false, lastHello = 0, es = null;
+      const hello = () => {
+        if (Date.now() - lastHello < 1500) return;
+        lastHello = Date.now();
+        relaySend('up', { t: 'hello', pid, name: myName, bank: BANK });
+      };
+      const relayLink = {
+        relay: true, open: true,
+        send(msg) { relaySend('up', { ...msg, pid }); },
+        close() { this.open = false; es.close(); },
+      };
+      const fail = (type) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer); clearInterval(again);
+        es.close();
+        reject(Object.assign(new Error(type), { type }));
+      };
+      es = relayListen('dn', (msg) => {
+        if (msg.to && msg.to !== pid) return;
+        if (!settled) {
+          if (msg.t === 'full' || msg.t === 'old') { fail(msg.t); return; }
+          if (msg.t !== 'snap') return;
+          settled = true;
+          clearTimeout(timer); clearInterval(again);
+          link = relayLink;
+          snap = msg;
+          resolve();
+          return;
+        }
+        if (link === relayLink) fromHost(msg);
+      }, hello);   // also runs when a dropped stream comes back, which resyncs us
+      const again = setInterval(hello, 3000);
+      const timer = setTimeout(() => fail('peer-unavailable'), 10000);
+    });
+  }
+
+  // No word from the host long after a stop should have ended: ask again, then give up.
+  function nudge(key, tries) {
+    if (role !== 'guest' || viewKey !== key) return;
+    if (tries >= 3) { over('Lost the connection to the host.'); return; }
+    send({ t: 'hello', pid, name: myName, bank: BANK });
+    setTimeout(() => nudge(key, tries + 1), 6000);
+  }
+
   function fromHost(msg) {
     if (msg.t === 'snap') { snap = msg; render(); }
     else if (msg.t === 'end') over('The host ended the convoy.');
@@ -223,7 +323,14 @@ var BywayConvoy = (() => {
     if (role !== 'guest') return;
     link = null;
     clearTimeout(retryTimer);
-    if (retries >= 4) { over('Lost the connection to the host.'); return; }
+    if (retries >= 2) {
+      // The direct link won't come back: carry on through the relay if the host is still there.
+      retries = 0;
+      if (peer) { peer.destroy(); peer = null; }
+      connectRelay().then(() => { if (role === 'guest') { toast('Back in the convoy'); render(); } },
+        () => { if (role === 'guest') over('Lost the connection to the host.'); });
+      return;
+    }
     retries++;
     if (retries === 1) toast('Connection lost. Reconnecting…');
     retryTimer = setTimeout(async () => {
@@ -258,6 +365,20 @@ var BywayConvoy = (() => {
     conn.on('error', () => dropped(conn));
   }
 
+  // Relay players have no connection of their own: this stands in for one.
+  const relayConns = new Map();
+  function fromRelay(msg) {
+    if (!host) return;
+    const id = String(msg.pid || '').slice(0, 24);
+    if (!id || id === pid) return;
+    let conn = relayConns.get(id);
+    if (!conn) {
+      conn = { relay: true, open: true, send(m) { relaySend('dn', { ...m, to: id }); }, close() { /* nothing to close */ } };
+      relayConns.set(id, conn);
+    }
+    fromGuest(conn, msg);
+  }
+
   function uniqueName(raw) {
     const base = cleanName(raw) || 'Traveller';
     const taken = new Set([...host.players.values()].map((p) => p.name.toLowerCase()));
@@ -278,7 +399,7 @@ var BywayConvoy = (() => {
         p = { pid: id, name: uniqueName(msg.name), score: 0, results: [], here: true, conn, pick: undefined };
         // Joining part-way: the stops already driven count as no answer.
         const driven = host.phase === 'lobby' ? 0 : host.phase === 'ask' ? host.i : host.i + 1;
-        for (let n = 0; n < driven; n++) p.results.push({ a: -1, pts: 0, shared: [] });
+        for (let n = 0; n < driven; n++) p.results.push({ a: -1, pts: 0 });
         host.players.set(id, p);
       } else {
         const old = p.conn;
@@ -367,7 +488,7 @@ var BywayConvoy = (() => {
         pts = shared.length ? split(full) : full;
       }
       p.score += pts;
-      p.results[host.i] = { a: p.pick, pts, shared };
+      p.results[host.i] = { a: p.pick, pts };
     }
     host.phase = 'reveal';
     publish();
@@ -386,8 +507,8 @@ var BywayConvoy = (() => {
     publish();
   }
 
-  function publish() {
-    snap = {
+  function snapshot() {
+    return {
       t: 'snap', code, host: pid, phase: host.phase, round: host.round, i: host.i, ids: host.ids, seconds: SECONDS,
       left: host.phase === 'ask' ? Math.max(0, host.deadline - Date.now()) : 0,
       players: [...host.players.values()].map((p) => ({
@@ -396,8 +517,20 @@ var BywayConvoy = (() => {
         results: p.results,
       })),
     };
+  }
+
+  function publish() {
+    snap = snapshot();
+    let viaRelay = false;
     for (const p of host.players.values()) {
-      if (p.conn && p.conn.open) { try { p.conn.send(snap); } catch { /* they will resync on the next change */ } }
+      if (!p.conn) continue;
+      if (p.conn.relay) viaRelay = true;
+      else if (p.conn.open) { try { p.conn.send(snap); } catch { /* they will resync on the next change */ } }
+    }
+    // One message reaches every relay player. Changes in quick succession travel together.
+    if (viaRelay) {
+      clearTimeout(host.relayTimer);
+      host.relayTimer = setTimeout(() => { if (host) relaySend('dn', snapshot()); }, 200);
     }
     render();
   }
@@ -421,11 +554,19 @@ var BywayConvoy = (() => {
     if (host) {
       clearTimeout(host.timer);
       clearTimeout(host.returnTimer);
+      clearTimeout(host.relayTimer);
+      let viaRelay = false;
       for (const p of host.players.values()) {
-        if (p.conn && p.conn.open) { try { p.conn.send({ t: 'end' }); } catch { /* gone already */ } }
+        if (!p.conn) continue;
+        if (p.conn.relay) viaRelay = true;
+        else if (p.conn.open) { try { p.conn.send({ t: 'end' }); } catch { /* gone already */ } }
       }
+      if (viaRelay) relaySend('dn', { t: 'end' });
+      if (host.relay) host.relay.close();
+      relayConns.clear();
     } else if (link && link.open) {
       try { link.send({ t: 'bye' }); } catch { /* gone already */ }
+      if (link.relay) link.close();
     }
     const old = peer;
     if (old) setTimeout(() => old.destroy(), 400);   // give the goodbye a moment to leave
@@ -670,6 +811,7 @@ var BywayConvoy = (() => {
         fill.style.transform = 'scaleX(0)';
         secs.textContent = '0';
         lockIn(-1, 'Out of time');
+        if (role === 'guest') setTimeout(() => nudge(key, 0), GRACE + 6000);
         return;
       }
       fill.style.transform = `scaleX(${Math.min(1, left / limit)})`;
@@ -684,7 +826,8 @@ var BywayConvoy = (() => {
     const stop = snap.i;
     const p = BY_ID.get(snap.ids[stop]);
     const self = me();
-    const r = self.results[stop] || { a: -1, pts: 0, shared: [] };
+    const r = self.results[stop] || { a: -1, pts: 0 };
+    const shared = sharers(snap.players, stop, self);
     const last = stop === STOPS - 1;
     const isHost = role === 'host';
 
@@ -694,10 +837,10 @@ var BywayConvoy = (() => {
       verdict = el('div', { class: 'verdict ' + tierClass(answer.tier) },
         el('div', { class: 'big', text: '+' + r.pts }),
         el('div', { class: 'what' },
-          el('div', { class: 'road-name', text: TIERS[answer.tier].name + (r.shared.length ? ' · split' : '') }),
+          el('div', { class: 'road-name', text: TIERS[answer.tier].name + (shared.length ? ' · split' : '') }),
           el('div', { class: 'yours', text: answer.name }),
-          el('div', { class: 'why', text: r.shared.length
-            ? `${list(r.shared)} took the same road, so its ${TIERS[answer.tier].points} points are halved.`
+          el('div', { class: 'why', text: shared.length
+            ? `${list(shared)} took the same road, so its ${TIERS[answer.tier].points} points are halved.`
             : 'Nobody else took this road: full points.' })));
     } else {
       verdict = el('div', { class: 'verdict tx' },
@@ -710,12 +853,12 @@ var BywayConvoy = (() => {
 
     const order = snap.players.slice().sort((a, b) => (b.results[stop] ? b.results[stop].pts : 0) - (a.results[stop] ? a.results[stop].pts : 0) || a.name.localeCompare(b.name));
     const picks = el('ul', { class: 'picks' }, order.map((pl) => {
-      const pr = pl.results[stop] || { a: -1, pts: 0, shared: [] };
+      const pr = pl.results[stop] || { a: -1, pts: 0 };
       const answer = pr.a >= 0 ? p.answers[pr.a] : null;
       return el('li', { class: tierClass(answer ? answer.tier : null) + (pl.pid === pid ? ' me' : '') },
         el('span', { class: 'who', text: pl.name + (pl.pid === pid ? ' (you)' : '') }),
         el('span', { class: 'ans' }, answer ? `${answer.name} · ${TIERS[answer.tier].name}` : 'No answer',
-          pr.shared.length ? el('span', { class: 'jam', text: 'split' }) : null),
+          sharers(snap.players, stop, pl).length ? el('span', { class: 'jam', text: 'split' }) : null),
         el('span', { class: 'pp' }, '+' + pr.pts, el('small', { text: pl.score + ' total' })));
     }));
 
@@ -758,7 +901,7 @@ var BywayConvoy = (() => {
       el('span', { class: 'marks', 'aria-hidden': 'true' }, from.ids.map((id, n) => {
         const r = p.results[n];
         const tier = r && r.a >= 0 ? BY_ID.get(id).answers[r.a].tier : null;
-        return el('i', { class: tierClass(tier) + (r && r.shared.length ? ' halved' : '') });
+        return el('i', { class: tierClass(tier) + (sharers(players, n, p).length ? ' halved' : '') });
       })),
       el('span', { class: 'sum', text: String(p.score) }))));
   }
