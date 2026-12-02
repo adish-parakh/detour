@@ -19,7 +19,7 @@ var BywayConvoy = (() => {
   const RETURN = 8000;         // how long a stop waits for a player who dropped out mid-question
   const MAX_PLAYERS = 8;
   const PEER_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js';
-  const PREFIX = 'byway-convoy-2-';
+  const PREFIX = 'byway-convoy-3-';
   const RELAY = 'https://ntfy.sh/';
   const DIRECT_WAIT = 7000;    // how long a joiner tries for a direct link before using the relay
   const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';   // no I or O: they read as 1 and 0
@@ -96,6 +96,25 @@ var BywayConvoy = (() => {
     if (!r || r.a < 0) return [];
     return players.filter((o) => o.pid !== p.pid && o.results[stop] && o.results[stop].a === r.a).map((o) => o.name);
   }
+  // Written questions arrive from the host one message each; answers the judge let in during
+  // play arrive in every snapshot, so each player's list has the same answers in the same order.
+  function learn(raw) {
+    try {
+      const p = BywayKit.fromRaw(raw);
+      if (!BY_ID.has(p.id)) BY_ID.set(p.id, p);
+    } catch { /* not a question */ }
+  }
+  function applyAdds(adds) {
+    for (const id of snap.ids || []) {
+      const p = BY_ID.get(id);
+      if (!p) continue;
+      p.answers.length = p.base;
+      const list = adds && Array.isArray(adds[id]) ? adds[id] : [];
+      for (const [name, tier] of list) BywayKit.admit(p, { name, tier }, true);
+    }
+  }
+  const missing = () => snap.phase !== 'lobby' && (snap.ids || []).some((id) => !BY_ID.has(id));
+
   const tierOf = (stop, a) => (a >= 0 ? BY_ID.get(snap.ids[stop]).answers[a].tier : null);
 
   function copy(text, done) {
@@ -110,7 +129,7 @@ var BywayConvoy = (() => {
   // Two channels per convoy: "up" carries players' messages to the host, "dn" carries the
   // host's messages to the players.
 
-  const channel = (dir) => 'byway-convoy-2-' + code.toLowerCase() + '-' + dir;
+  const channel = (dir) => PREFIX + code.toLowerCase() + '-' + dir;
 
   function relaySend(dir, msg) {
     try {
@@ -296,6 +315,7 @@ var BywayConvoy = (() => {
           clearTimeout(timer); clearInterval(again);
           link = relayLink;
           snap = msg;
+          if (!missing()) applyAdds(snap.adds);
           resolve();
           return;
         }
@@ -315,7 +335,8 @@ var BywayConvoy = (() => {
   }
 
   function fromHost(msg) {
-    if (msg.t === 'snap') { snap = msg; render(); }
+    if (msg.t === 'snap') { snap = msg; if (!missing()) applyAdds(snap.adds); render(); }
+    else if (msg.t === 'q') { learn(msg.raw); if (snap && !missing()) { applyAdds(snap.adds); render(); } }
     else if (msg.t === 'end') over('The host ended the convoy.');
   }
 
@@ -408,6 +429,7 @@ var BywayConvoy = (() => {
         if (old && old !== conn) { who.delete(old); try { old.close(); } catch { /* already closed */ } }
       }
       who.set(conn, id);
+      sendQuestions(conn);
       publish();
     } else if (msg.t === 'lock') {
       const id = who.get(conn);
@@ -446,13 +468,52 @@ var BywayConvoy = (() => {
     if (!p || p.pick !== undefined) return;
     const prompt = BY_ID.get(host.ids[host.i]);
     p.pick = Number.isInteger(msg.a) && msg.a >= 0 && msg.a < prompt.answers.length ? msg.a : -1;
+    // An answer the judge let in: it joins the list (once) for everybody.
+    const x = msg.x;
+    if (p.pick < 0 && BywayKit.live && x && typeof x.name === 'string' && x.name.trim() && Number.isInteger(x.tier)) {
+      const before = prompt.answers.length;
+      const answer = BywayKit.admit(prompt, { name: x.name.trim().slice(0, 60), tier: x.tier, typed: typeof x.typed === 'string' ? x.typed.slice(0, 60) : '' });
+      if (prompt.answers.length > before) (host.adds[prompt.id] = host.adds[prompt.id] || []).push([answer.name, answer.tier]);
+      p.pick = prompt.answers.indexOf(answer);
+    }
     if (everyoneIn()) settle(); else publish();
   }
 
-  function hostStart() {
-    if (!host || host.players.size < 2) return;
+  // Passes the written questions to one player, or to everyone.
+  function sendQuestions(conn) {
+    if (!host || !host.raws || !host.raws.length) return;
+    const msgs = host.raws.map((raw) => ({ t: 'q', raw }));
+    const viaRelay = conn ? conn.relay : [...host.players.values()].some((p) => p.conn && p.conn.relay);
+    for (const p of host.players.values()) {
+      if (!p.conn || p.conn.relay || !p.conn.open || (conn && p.conn !== conn)) continue;
+      for (const m of msgs) { try { p.conn.send(m); } catch { /* they ask again if a question is missing */ } }
+    }
+    if (viaRelay && Date.now() - (host.relayQs || 0) > 4000) {
+      host.relayQs = Date.now();
+      for (const m of msgs) relaySend('dn', m);
+    }
+  }
+
+  async function hostStart() {
+    if (!host || host.players.size < 2 || host.writing) return;
+    const mine = host;
+    host.writing = true;
+    publish();
+    const got = await BywayKit.takeTrip(STOPS);
+    if (host !== mine) return;   // the convoy ended while the questions were being written
+    host.writing = false;
+    if (BywayKit.live && !got.fresh) toast('The question writer is busy. Using the built-in questions.');
+    for (const p of got.prompts) {
+      if (!BY_ID.has(p.id)) BY_ID.set(p.id, p);
+      const q = BY_ID.get(p.id);
+      q.answers.length = q.base;   // answers let in during an earlier game don't carry over
+    }
+    host.raws = got.prompts.filter((p) => p.raw).map((p) => p.raw);
+    host.adds = {};
+    host.relayQs = 0;
+    sendQuestions();
     host.round++;
-    host.ids = BywayKit.drawPrompts(STOPS).map((p) => p.id);
+    host.ids = got.prompts.map((p) => p.id);
     host.i = 0;
     for (const p of [...host.players.values()]) {
       if (!p.here) { host.players.delete(p.pid); continue; }
@@ -510,6 +571,7 @@ var BywayConvoy = (() => {
   function snapshot() {
     return {
       t: 'snap', code, host: pid, phase: host.phase, round: host.round, i: host.i, ids: host.ids, seconds: SECONDS,
+      writing: !!host.writing, adds: host.adds || {},
       left: host.phase === 'ask' ? Math.max(0, host.deadline - Date.now()) : 0,
       players: [...host.players.values()].map((p) => ({
         pid: p.pid, name: p.name, score: p.score, here: p.here,
@@ -668,6 +730,15 @@ var BywayConvoy = (() => {
 
   function render() {
     if (!role || !snap) return;
+    if (missing()) {
+      // The questions are still on their way: ask the host for them until they land.
+      if (viewKey !== 'wait') {
+        viewKey = 'wait';
+        view('home loading', el('div', { class: 'eyebrow', text: 'Convoy ' + code }), el('h2', { text: 'Fetching the questions…' }));
+        nudge('wait', 0);
+      }
+      return;
+    }
     const key = snap.phase + ':' + snap.round + ':' + snap.i;
     if (snap.phase === 'lobby') { viewKey = key; lobby(); return; }
     if (key === viewKey) {
@@ -714,7 +785,7 @@ var BywayConvoy = (() => {
     const isHost = role === 'host';
     const enough = snap.players.length >= 2;
     const canShare = typeof navigator.share === 'function';
-    const startBtn = isHost ? el('button', { type: 'button', class: 'primary', id: 'goBtn', text: 'Start the trip', disabled: !enough, onclick: hostStart }) : null;
+    const startBtn = isHost ? el('button', { type: 'button', class: 'primary', id: 'goBtn', text: snap.writing ? 'Writing questions…' : 'Start the trip', disabled: !enough || snap.writing, onclick: hostStart }) : null;
 
     view('home lobby',
       el('div', { class: 'eyebrow', text: 'Convoy code' }),
@@ -734,7 +805,7 @@ var BywayConvoy = (() => {
         startBtn,
         el('span', { class: 'meta', text: isHost
           ? (enough ? `${STOPS} stops · ${snap.seconds} seconds each` : 'Waiting for at least one friend to join…')
-          : `Waiting for ${hostName()} to start…` })),
+          : snap.writing ? 'Fresh questions are being written…' : `Waiting for ${hostName()} to start…` })),
       el('div', { class: 'under' },
         el('button', { type: 'button', class: 'linkish', text: isHost ? 'End convoy' : 'Leave convoy', onclick: leave })),
     );
@@ -767,11 +838,11 @@ var BywayConvoy = (() => {
       passBtn.hidden = true;
     }
 
-    function lockIn(pick, why) {
+    function lockIn(pick, why, extra) {
       if (mine.key !== key || mine.pick !== undefined) return;
-      mine.pick = pick;
-      showLocked(pick, why);
-      send({ t: 'lock', i: stop, round, a: pick });
+      mine.pick = extra ? 'sent' : pick;
+      showLocked(extra ? null : pick, why);
+      send({ t: 'lock', i: stop, round, a: pick, x: extra });
     }
 
     form.addEventListener('submit', (e) => {
@@ -780,12 +851,41 @@ var BywayConvoy = (() => {
       if (!text) return;
       const answer = BywayEngine.match(p, text);
       if (answer) { lockIn(p.answers.indexOf(answer)); return; }
-      say.replaceChildren(el('b', { text: `“${text}”` }), " isn't on the list. Try another.");
+      if (checking) return;
+      let refused = false;
+      if (BywayKit.live) {
+        checking = true;
+        input.disabled = true;
+        form.classList.add('checking');
+        say.replaceChildren('Checking ', el('b', { text: `“${text}”` }), ' with the judge…');
+        BywayKit.judge(p, text).then((verdict) => {
+          if (mine.key !== key || mine.pick !== undefined) return;
+          checking = false;
+          if (verdict) {
+            // Someone may have had the same answer let in while we waited.
+            const now = BywayEngine.match(p, verdict.name);
+            if (now) lockIn(p.answers.indexOf(now)); else lockIn(-1, verdict.name, verdict);
+            return;
+          }
+          if (expired) { lockIn(-1, 'Out of time'); return; }
+          input.disabled = false;
+          form.classList.remove('checking');
+          turnDown(text, verdict === null);
+          input.focus({ preventScroll: true });
+        });
+        return;
+      }
+      turnDown(text, refused);
+    });
+
+    let checking = false, expired = false;
+    function turnDown(text, refused) {
+      say.replaceChildren(el('b', { text: `“${text}”` }), refused ? " didn't get past the judge. Try another." : " isn't on the list. Try another.");
       input.value = '';
       form.classList.remove('shake');
       void form.offsetWidth;
       form.classList.add('shake');
-    });
+    }
 
     view('ask',
       strip(self),
@@ -810,7 +910,8 @@ var BywayConvoy = (() => {
         clearInterval(ticker);
         fill.style.transform = 'scaleX(0)';
         secs.textContent = '0';
-        lockIn(-1, 'Out of time');
+        // An answer with the judge at the bell is still sent if it passes in time.
+        if (checking) expired = true; else lockIn(-1, 'Out of time');
         if (role === 'guest') setTimeout(() => nudge(key, 0), GRACE + 6000);
         return;
       }

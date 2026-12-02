@@ -2,7 +2,7 @@
 // Own files: fresh from the network when there is one, otherwise the saved copy.
 // Libraries, map data and fonts from other sites never change, so the saved copy is used first.
 
-const CACHE = 'detour-v6';
+const CACHE = 'detour-v7';
 
 const OWN = [
   './',
@@ -23,6 +23,7 @@ const OWN = [
   'byway/prompts-nature.js',
   'byway/prompts-culture.js',
   'byway/engine.js',
+  'byway/config.js',
   'byway/game.js',
   'byway/convoy.js',
   'tumbler/index.html',

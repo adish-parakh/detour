@@ -4,6 +4,7 @@
   const E = BywayEngine;
   const TIERS = E.TIERS;
   const PROMPTS = BYWAY_PROMPTS.map(E.compile);
+  for (const p of PROMPTS) p.base = p.answers.length;
   const STOPS = 6;
   const SECONDS = 20;
   const STORE = 'byway.v1.';
@@ -55,6 +56,95 @@
   }
 
   const tierClass = (tier) => (tier == null ? 'tx' : 't' + tier);
+
+  // ---------- live questions and judging ----------
+  // A small relay (worker/byway-ai.js) writes fresh questions for each trip and judges answers
+  // that aren't on a list. Without it, Byway plays from the built-in bank alone.
+
+  const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const AI_URL = String((LOCAL && store.get('aiUrl', '')) || window.BYWAY_AI_URL || '').replace(/\/+$/, '');
+
+  async function post(path, body, ms) {
+    const r = await fetch(AI_URL + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms),
+    });
+    if (!r.ok) throw new Error('relay ' + r.status);
+    return r.json();
+  }
+
+  // A written question in the bank's own format, so it can also be passed to other players.
+  function fromRaw(raw) {
+    const p = E.compile(raw);
+    p.raw = { q: raw.q, a: raw.a, note: raw.note || '', names: !!raw.names };
+    p.ai = true;
+    p.open = true;
+    p.base = p.answers.length;
+    return p;
+  }
+
+  async function writeTrip() {
+    const out = await post('/trip', { n: STOPS, avoid: store.get('aiSeen', []) }, 45000);
+    const list = [];
+    for (const x of Array.isArray(out.questions) ? out.questions : []) {
+      try {
+        const p = fromRaw({ q: x.q, a: x.tiers.map((t) => t.join(',')).join(';'), note: x.note, names: x.people });
+        if (p.answers.length >= 12 && !list.some((o) => o.id === p.id)) list.push(p);
+      } catch { /* a malformed question is simply left out */ }
+    }
+    return list;
+  }
+
+  // One trip is always being written ahead, so starting usually doesn't wait.
+  let nextTrip = null;
+  function prepareTrip() {
+    if (AI_URL && !nextTrip) nextTrip = writeTrip().catch(() => []);
+  }
+
+  // n prompts for a trip: freshly written where possible, topped up from the bank.
+  // `alive` says whether the caller still wants them once they arrive.
+  async function takeTrip(n, alive) {
+    let fresh = [];
+    if (AI_URL) {
+      prepareTrip();
+      const waiting = nextTrip;
+      fresh = (await waiting).slice(0, n);
+      if (alive && !alive()) return null;
+      if (nextTrip === waiting) nextTrip = null;
+    }
+    if (fresh.length) store.set('aiSeen', fresh.map((p) => p.q).concat(store.get('aiSeen', [])).slice(0, 40));
+    return { prompts: fresh.concat(fresh.length < n ? drawPrompts(n - fresh.length) : []), fresh: fresh.length };
+  }
+
+  // Asks the judge about an answer that isn't listed. Gives { name, tier, typed } when it counts,
+  // null when it doesn't, and undefined when the judge can't be reached.
+  async function judge(p, text) {
+    if (!AI_URL) return undefined;
+    const key = E.tokens(text, p.drop).join('');
+    if (!key) return null;
+    if (!p.judged) p.judged = new Map();
+    if (p.judged.has(key)) return p.judged.get(key);
+    let verdict = null;
+    try {
+      const examples = TIERS.map((_, i) => p.answers.filter((a) => a.tier === i).slice(0, 10).map((a) => a.name));
+      const out = await post('/judge', { q: p.q, note: p.note, answer: text, examples }, 8000);
+      if (out.valid) verdict = { name: String(out.name || text), tier: Math.min(4, Math.max(0, Math.round(out.tier) - 1)), typed: text };
+      if (verdict && out.listed && E.match(p, out.listed)) verdict.name = E.match(p, out.listed).name;
+    } catch { return undefined; }
+    p.judged.set(key, verdict);
+    return verdict;
+  }
+
+  // Puts a judged answer on the question's list, or finds it there under another name.
+  function admit(p, v, always) {
+    const hit = always ? null : E.match(p, v.name);
+    if (hit) return hit;
+    const forms = [v.name, v.typed].filter(Boolean);
+    const formTokens = forms.map((f) => E.tokens(f, p.drop));
+    const keys = [...new Set(formTokens.map((t) => t.join('')))].filter((k) => k && !p.answers.some((a) => a.keys.includes(k)));
+    const answer = { name: String(v.name).slice(0, 60), tier: Math.min(4, Math.max(0, v.tier | 0)), keys, formTokens, judged: true };
+    p.answers.push(answer);
+    return answer;
+  }
 
   // ---------- state ----------
 
@@ -109,7 +199,9 @@
   function board(p, mineIdx, pickedIdx) {
     const picked = pickedIdx || new Set();
     return el('div', { class: 'board' },
-      el('p', { class: 'board-head', text: `${p.answers.length} accepted answers` + (p.open ? ' (a long list, but this category has no fixed end)' : '') }),
+      el('p', { class: 'board-head', text: AI_URL
+        ? `${p.answers.length} listed answers. Other correct answers are checked by the judge.`
+        : `${p.answers.length} accepted answers` + (p.open ? ' (a long list, but this category has no fixed end)' : '') }),
       TIERS.map((t, i) => {
         const rows = p.answers.map((a, n) => ({ a, n })).filter((x) => x.a.tier === i);
         const chip = (x) => el('span', { class: 'chip' + (x.n === mineIdx ? ' mine' : picked.has(x.n) ? ' picked' : ''), text: x.a.name });
@@ -141,11 +233,15 @@
 
   function home() {
     trip = null;
+    starting++;
+    prepareTrip();
     const s = getStats();
     show('home',
       el('div', { class: 'eyebrow', text: 'Unlimited trivia trips' }),
       el('h2', { text: 'Take the answer less travelled.' }),
-      el('p', { class: 'lede', text: `Every stop is a broad question with dozens or hundreds of right answers. Anyone can say the obvious one. The rarer yours is, the more it scores. ${PROMPTS.length} questions, ${PROMPTS.reduce((n, p) => n + p.answers.length, 0).toLocaleString()} answers.` }),
+      el('p', { class: 'lede', text: 'Every stop is a broad question with dozens or hundreds of right answers. Anyone can say the obvious one. The rarer yours is, the more it scores. ' + (AI_URL
+        ? 'Fresh questions are written for every trip, and a live judge checks any answer that is not on the list.'
+        : `${PROMPTS.length} questions, ${PROMPTS.reduce((n, p) => n + p.answers.length, 0).toLocaleString()} answers.`) }),
       el('ul', { class: 'ladder' }, ladder()),
       el('div', { class: 'cta' },
         el('button', { type: 'button', class: 'primary', id: 'startBtn', text: 'Start a trip', onclick: startTrip }),
@@ -155,9 +251,29 @@
     $('#startBtn').focus({ preventScroll: true });
   }
 
-  function startTrip() {
-    trip = { prompts: drawPrompts(STOPS), results: [], i: 0 };
+  let starting = 0;   // goes up whenever a pending start should be dropped
+
+  function begin(prompts) {
+    starting++;
+    trip = { prompts, results: [], i: 0 };
     ask();
+    prepareTrip();
+  }
+
+  async function startTrip() {
+    if (!AI_URL) { begin(drawPrompts(STOPS)); return; }
+    const turn = ++starting;
+    trip = null;
+    show('home loading',
+      el('div', { class: 'eyebrow', text: 'Getting ready' }),
+      el('h2', { text: 'Writing fresh questions…' }),
+      el('p', { class: 'lede', text: 'A new set is written for every trip. This can take a few seconds.' }),
+      el('div', { class: 'under' },
+        el('button', { type: 'button', class: 'linkish', text: 'Play the built-in questions instead', onclick: () => begin(drawPrompts(STOPS)) })));
+    const got = await takeTrip(STOPS, () => turn === starting);
+    if (!got) return;
+    if (!got.fresh) toast('The question writer is busy. Playing the built-in questions.');
+    begin(got.prompts);
   }
 
   function ask() {
@@ -173,14 +289,33 @@
     const secs = el('span', { class: 'secs', text: String(SECONDS) });
     const clock = timed ? el('div', { class: 'clock' }, el('div', { class: 'track' }, fill), secs) : null;
 
-    form.addEventListener('submit', (e) => {
+    let checking = false, expired = false;
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (checking) return;
       const text = input.value.trim();
       if (!text) return;
-      const answer = E.match(p, text);
+      let answer = E.match(p, text);
+      let refused = false;
+      if (!answer && AI_URL) {
+        const t = trip, i = trip.i;
+        checking = true;
+        input.disabled = true;
+        form.classList.add('checking');
+        say.replaceChildren('Checking ', el('b', { text: `“${text}”` }), ' with the judge…');
+        const verdict = await judge(p, text);
+        if (trip !== t || t.i !== i || t.results[i]) return;   // the stop ended while we waited
+        checking = false;
+        input.disabled = false;
+        form.classList.remove('checking');
+        if (verdict) answer = admit(p, verdict);
+        refused = verdict === null;
+        if (!answer && expired) { settle({ answer: null, points: 0, how: 'timeout' }); return; }
+        input.focus({ preventScroll: true });
+      }
       if (answer) { settle({ answer, points: TIERS[answer.tier].points, how: 'answered' }); return; }
       tried.push(text);
-      say.replaceChildren(el('b', { text: `“${text}”` }), " isn't on the list. Try another.");
+      say.replaceChildren(el('b', { text: `“${text}”` }), refused ? " didn't get past the judge. Try another." : " isn't on the list. Try another.");
       input.value = '';
       form.classList.remove('shake');
       void form.offsetWidth;
@@ -205,7 +340,12 @@
       const end = performance.now() + limit;
       ticker = setInterval(() => {
         const left = end - performance.now();
-        if (left <= 0) { settle({ answer: null, points: 0, how: 'timeout' }); return; }
+        if (left <= 0) {
+          // An answer with the judge when the clock runs out still gets its verdict.
+          if (checking) { expired = true; fill.style.transform = 'scaleX(0)'; secs.textContent = '0'; return; }
+          settle({ answer: null, points: 0, how: 'timeout' });
+          return;
+        }
         fill.style.transform = `scaleX(${left / limit})`;
         secs.textContent = String(Math.ceil(left / 1000));
         clock.classList.toggle('low', left < 5000);
@@ -364,6 +504,7 @@
   // What the convoy (multiplayer) script needs from this one.
   window.BywayKit = {
     el, show, toast, store, PROMPTS, TIERS, STOPS, tierClass, drawPrompts, home, board,
+    live: !!AI_URL, takeTrip, fromRaw, judge, admit,
     setGuard(fn) { guard = fn; },
   };
 

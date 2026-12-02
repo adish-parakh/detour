@@ -222,6 +222,7 @@ dialog .ladder { margin: 0 0 14px; }
 }
 .answer input:focus { outline: none; border-color: var(--accent); }
 .answer.shake { animation: shake .3s; }
+.answer.checking { opacity: .6; }
 @keyframes shake { 20% { transform: translateX(-6px); } 50% { transform: translateX(5px); } 80% { transform: translateX(-3px); } }
 
 .say { min-height: 24px; margin: 10px 0 0; font-size: 14.5px; color: var(--muted); }
