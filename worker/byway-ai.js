@@ -1,11 +1,10 @@
-// Byway's question writer and answer judge: a Cloudflare Worker that keeps the Gemini key
+// Byway's question writer and answer judge: a Cloudflare Worker that keeps the model keys
 // off the public site. It only ever runs the two fixed prompts below.
 //
-// Secret to set on the Worker:  GEMINI_KEY
-// Optional plain variables:      ALLOW (comma-separated extra origins), MODELS (comma-separated model names)
+// Secrets to set on the Worker:  GROQ_KEY and/or GEMINI_KEY (each has its own free allowance)
+// Optional plain variable:       ALLOW (comma-separated extra origins)
 
 const ORIGINS = ['https://adish-parakh.github.io', 'http://localhost:4180', 'http://127.0.0.1:4180'];
-const API = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 
 const THEMES = [
   'world geography', 'cities and landmarks', 'food and drink', 'cooking and ingredients', 'animals', 'plants and nature',
@@ -55,13 +54,35 @@ const JUDGE_SCHEMA = {
 
 const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
 
-async function gemini(env, model, system, user, maxTokens, schema, wait) {
-  const r = await fetch(API, {
+const PROVIDERS = {
+  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', key: 'GROQ_KEY', limit: 'max_completion_tokens' },
+  gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: 'GEMINI_KEY', limit: 'max_tokens' },
+};
+
+// Who does each job, in order of preference: [provider, model, time limit in ms, thinking effort].
+// Groq goes first (larger free allowance, quicker); Google's light models stand behind it.
+const CHAIN = {
+  trip: [
+    ['groq', 'openai/gpt-oss-120b', 20000, 'medium'],
+    ['gemini', 'gemini-3.5-flash-lite', 25000, 'low'],
+    ['gemini', 'gemini-3.1-flash-lite', 25000, 'low'],
+  ],
+  judge: [
+    ['groq', 'openai/gpt-oss-20b', 5000, 'low'],
+    ['groq', 'openai/gpt-oss-120b', 5000, 'low'],
+    ['gemini', 'gemini-3.5-flash-lite', 6000, 'low'],
+    ['gemini', 'gemini-3.1-flash-lite', 6000, 'low'],
+  ],
+};
+
+async function ask(env, [provider, model, wait, effort], system, user, maxTokens, schema) {
+  const p = PROVIDERS[provider];
+  const r = await fetch(p.url, {
     method: 'POST',
     signal: AbortSignal.timeout(wait),
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.GEMINI_KEY },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[p.key] },
     body: JSON.stringify({
-      model, temperature: system === WRITER ? 1 : 0.2, max_tokens: maxTokens, reasoning_effort: 'low',
+      model, temperature: system === WRITER ? 1 : 0.2, [p.limit]: maxTokens, reasoning_effort: effort,
       response_format: { type: 'json_schema', json_schema: { name: 'reply', schema } },
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
     }),
@@ -71,24 +92,33 @@ async function gemini(env, model, system, user, maxTokens, schema, wait) {
   return JSON.parse(String(j.choices[0].message.content).replace(/^```(?:json)?\s*|\s*```$/g, ''));
 }
 
-// Tries each [model, time limit] in turn.
-// Google's free plan allows the stronger models only a handful of requests a day, so the work
-// goes to two light models, each with its own allowance. MODELS (comma-separated) overrides them.
-const models = (env, wait) => String(env.MODELS || 'gemini-3.5-flash-lite,gemini-3.1-flash-lite').split(',').map((m) => [m.trim(), wait]).filter((m) => m[0]);
-
+// Works down the chain for a job, skipping providers with no key.
 const resting = new Map();
-async function withFallback(env, models, system, user, maxTokens, schema) {
-  let last;
-  for (const [m, wait] of models) {
-    // A model that just failed is skipped for a minute so players are not kept waiting on it.
-    if (m !== models[models.length - 1][0] && Date.now() < (resting.get(m) || 0)) continue;
-    try { return await gemini(env, m, system, user, maxTokens, schema, wait); } catch (e) {
+async function withFallback(env, job, system, user, maxTokens, schema) {
+  const chain = CHAIN[job].filter((step) => env[PROVIDERS[step[0]].key]);
+  let last = new Error('no key set');
+  for (const step of chain) {
+    // A model that is over its limit or down is left alone for a minute, so players don't wait on it.
+    if (step !== chain[chain.length - 1] && Date.now() < (resting.get(step[1]) || 0)) continue;
+    try { return await ask(env, step, system, user, maxTokens, schema); } catch (e) {
       last = e;
-      resting.set(m, Date.now() + 60000);
-      console.error(m, String(e && e.message));
+      if (!e.status || e.status === 429 || e.status >= 500) resting.set(step[1], Date.now() + 60000);
+      console.error(step[1], String(e && e.message));
     }
   }
   throw last;
+}
+
+// Models sometimes glue words together or repeat a name as its own alias; this tidies one answer
+// ("Name=Alias" form) and returns '' for one not worth keeping.
+function tidy(answer) {
+  const forms = [];
+  for (const f of clean(answer, 60).replace(/[,;]/g, ' ').split('=').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean)) {
+    if (/[a-z][A-Z]{1}[a-z]/.test(f.replace(/\b(Mc|Mac|De|Di|La|Le|O)[A-Z]/g, '')) && !/\s/.test(f)) continue;   // MansfieldPark
+    if (/[A-Za-z]\d{3,}/.test(f)) continue;                                                                      // Amsterdam1908
+    if (!forms.some((o) => o.toLowerCase() === f.toLowerCase())) forms.push(f);
+  }
+  return forms.join('=');
 }
 
 function pick(list, n) {
@@ -102,11 +132,18 @@ async function trip(env, body) {
   const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(0, 60).map((q) => clean(q, 120)).filter(Boolean);
   const user = `Write ${n} questions, one for each of these themes: ${pick(THEMES, n).join('; ')}.\n` +
     (avoid.length ? `Recent questions to stay away from:\n- ${avoid.join('\n- ')}` : 'There are no recent questions.');
-  const out = await withFallback(env, models(env, 25000), WRITER, user, 8000, TRIP_SCHEMA);
+  const out = await withFallback(env, 'trip', WRITER, user, 6000, TRIP_SCHEMA);
   const questions = [];
   for (const raw of Array.isArray(out.questions) ? out.questions : []) {
     if (!raw || !Array.isArray(raw.tiers) || raw.tiers.length !== 5) continue;
-    const tiers = raw.tiers.map((t) => (Array.isArray(t) ? t : []).slice(0, 16).map((a) => clean(a, 60).replace(/[,;]/g, ' ').replace(/\s+/g, ' ')).filter(Boolean));
+    // An answer is kept once, in the first (most common) tier that lists it.
+    const seen = new Set();
+    const tiers = raw.tiers.map((t) => (Array.isArray(t) ? t : []).slice(0, 16).map(tidy).filter((a) => {
+      const key = a.split('=')[0].toLowerCase();
+      if (!a || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }));
     const q = clean(raw.q, 140);
     if (!q || tiers.reduce((sum, t) => sum + t.length, 0) < 15) continue;
     questions.push({ q, note: clean(raw.note, 200), people: raw.people === true, tiers });
@@ -123,7 +160,7 @@ async function judge(env, body) {
     .map((t, i) => `Tier ${i + 1}: ` + (Array.isArray(t) ? t : []).slice(0, 12).map((a) => clean(a, 40)).join(', '));
   const user = `Question: ${q}\n${body.note ? 'What counts: ' + clean(body.note, 200) + '\n' : ''}` +
     `Example answers already on the list:\n${examples.join('\n')}\n\nThe player typed: """${answer}"""`;
-  const out = await withFallback(env, models(env, 6000), JUDGE, user, 2000, JUDGE_SCHEMA);
+  const out = await withFallback(env, 'judge', JUDGE, user, 1500, JUDGE_SCHEMA);
   const tier = Math.round(Number(out.tier));
   if (out.valid !== true || !(tier >= 1 && tier <= 5)) return { valid: false };
   return { valid: true, name: clean(out.name, 60).replace(/[,;=]/g, ' ').replace(/\s+/g, ' ') || answer, tier, listed: clean(out.listed, 60) };
@@ -149,10 +186,10 @@ export default {
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const path = new URL(request.url).pathname.replace(/\/+$/, '');
-    if (request.method === 'GET' && path === '') return reply(200, { ok: true, service: 'byway-ai', key: !!env.GEMINI_KEY });
+    if (request.method === 'GET' && path === '') return reply(200, { ok: true, service: 'byway-ai', groq: !!env.GROQ_KEY, gemini: !!env.GEMINI_KEY });
     if (request.method !== 'POST' || (path !== '/trip' && path !== '/judge')) return reply(404, { error: 'not found' });
     if (!allowed.includes(origin)) return reply(403, { error: 'origin not allowed' });
-    if (!env.GEMINI_KEY) return reply(500, { error: 'no key set' });
+    if (!env.GROQ_KEY && !env.GEMINI_KEY) return reply(500, { error: 'no key set' });
     if (tooMany(request.headers.get('CF-Connecting-IP') || 'local', path === '/trip' ? 6 : 1)) return reply(429, { error: 'slow down' });
 
     let body;
