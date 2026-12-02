@@ -2,7 +2,7 @@
 // off the public site. It only ever runs the two fixed prompts below.
 //
 // Secret to set on the Worker:  GEMINI_KEY
-// Optional plain variables:      ALLOW (comma-separated extra origins), GEN_MODEL, JUDGE_MODEL
+// Optional plain variables:      ALLOW (comma-separated extra origins), MODELS (comma-separated model names)
 
 const ORIGINS = ['https://adish-parakh.github.io', 'http://localhost:4180', 'http://127.0.0.1:4180'];
 const API = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
@@ -32,10 +32,6 @@ Rules for each question:
 - "note" is one short sentence clarifying what counts, or "" if the question is clear.
 - Do not reuse any question from the list of recent questions you are given.`;
 
-const CHECKER = `You are a strict fact-checker for a trivia game. You get numbered questions, each a category, followed by its listed answers ("A=B" means B is another name for A).
-Find every listed answer that is not a genuinely correct member of its category exactly as the question words it: wrong facts, invented or misspelled-beyond-recognition names, things of the wrong kind, and repeats of another listed answer.
-Reply with JSON only: {"wrong":[{"question":1,"answer":"the answer exactly as listed"}]}. Use an empty list if everything holds up. Do not flag answers merely for being obscure.`;
-
 const JUDGE = `You are the judge in a trivia game. Each question is a category with many correct answers. A player typed an answer that is not on the prepared list. Decide whether it is a genuinely correct answer to the question as asked.
 Reply with JSON only: {"valid":true,"name":"","tier":3,"listed":""}
 - "valid": true only if the answer is real and clearly belongs to the category. Forgive small typos. Reject jokes, vague or partial answers, things that merely relate to the category, and anything you are not confident about.
@@ -51,10 +47,6 @@ const TRIP_SCHEMA = {
     type: 'object', required: ['q', 'people', 'note', 'tiers'],
     properties: { q: { type: 'string' }, people: { type: 'boolean' }, note: { type: 'string' }, tiers: { type: 'array', items: LIST } },
   } } },
-};
-const CHECK_SCHEMA = {
-  type: 'object', required: ['wrong'],
-  properties: { wrong: { type: 'array', items: { type: 'object', required: ['question', 'answer'], properties: { question: { type: 'integer' }, answer: { type: 'string' } } } } },
 };
 const JUDGE_SCHEMA = {
   type: 'object', required: ['valid', 'name', 'tier', 'listed'],
@@ -79,16 +71,20 @@ async function gemini(env, model, system, user, maxTokens, schema, wait) {
   return JSON.parse(String(j.choices[0].message.content).replace(/^```(?:json)?\s*|\s*```$/g, ''));
 }
 
-// Tries each [model, time limit] in turn: the stronger model is often busy on the free plan.
+// Tries each [model, time limit] in turn.
+// Google's free plan allows the stronger models only a handful of requests a day, so the work
+// goes to two light models, each with its own allowance. MODELS (comma-separated) overrides them.
+const models = (env, wait) => String(env.MODELS || 'gemini-3.5-flash-lite,gemini-3.1-flash-lite').split(',').map((m) => [m.trim(), wait]).filter((m) => m[0]);
+
 const resting = new Map();
 async function withFallback(env, models, system, user, maxTokens, schema) {
   let last;
   for (const [m, wait] of models) {
-    // A model that just failed is skipped for a few minutes so players are not kept waiting on it.
+    // A model that just failed is skipped for a minute so players are not kept waiting on it.
     if (m !== models[models.length - 1][0] && Date.now() < (resting.get(m) || 0)) continue;
     try { return await gemini(env, m, system, user, maxTokens, schema, wait); } catch (e) {
       last = e;
-      resting.set(m, Date.now() + 180000);
+      resting.set(m, Date.now() + 60000);
       console.error(m, String(e && e.message));
     }
   }
@@ -106,8 +102,7 @@ async function trip(env, body) {
   const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(0, 60).map((q) => clean(q, 120)).filter(Boolean);
   const user = `Write ${n} questions, one for each of these themes: ${pick(THEMES, n).join('; ')}.\n` +
     (avoid.length ? `Recent questions to stay away from:\n- ${avoid.join('\n- ')}` : 'There are no recent questions.');
-  const gen = env.GEN_MODEL || 'gemini-flash-latest', lite = env.JUDGE_MODEL || 'gemini-flash-lite-latest';
-  const out = await withFallback(env, [[gen, 9000], [lite, 25000]], WRITER, user, 8000, TRIP_SCHEMA);
+  const out = await withFallback(env, models(env, 25000), WRITER, user, 8000, TRIP_SCHEMA);
   const questions = [];
   for (const raw of Array.isArray(out.questions) ? out.questions : []) {
     if (!raw || !Array.isArray(raw.tiers) || raw.tiers.length !== 5) continue;
@@ -118,16 +113,6 @@ async function trip(env, body) {
   }
   if (!questions.length) throw new Error('no questions');
 
-  // A second pass strikes anything that does not hold up. If it fails, the list goes out as written.
-  try {
-    const sheet = questions.map((x, i) => `${i + 1}. ${x.q}\n${x.tiers.map((t) => t.join(', ')).join('\n')}`).join('\n\n');
-    const check = await withFallback(env, [[gen, 6000], [lite, 12000]], CHECKER, sheet, 3000, CHECK_SCHEMA);
-    for (const c of Array.isArray(check.wrong) ? check.wrong : []) {
-      const x = questions[Math.round(Number(c.question)) - 1];
-      const bad = clean(c.answer, 60).toLowerCase();
-      if (x && bad) x.tiers = x.tiers.map((t) => t.filter((a) => !a.toLowerCase().split('=').some((f) => f.trim() === bad)));
-    }
-  } catch (e) { /* keep the unchecked list */ }
   return { questions: questions.filter((x) => x.tiers.reduce((sum, t) => sum + t.length, 0) >= 15) };
 }
 
@@ -138,8 +123,7 @@ async function judge(env, body) {
     .map((t, i) => `Tier ${i + 1}: ` + (Array.isArray(t) ? t : []).slice(0, 12).map((a) => clean(a, 40)).join(', '));
   const user = `Question: ${q}\n${body.note ? 'What counts: ' + clean(body.note, 200) + '\n' : ''}` +
     `Example answers already on the list:\n${examples.join('\n')}\n\nThe player typed: """${answer}"""`;
-  const gen = env.GEN_MODEL || 'gemini-flash-latest', lite = env.JUDGE_MODEL || 'gemini-flash-lite-latest';
-  const out = await withFallback(env, [[lite, 6000], [gen, 6000]], JUDGE, user, 2000, JUDGE_SCHEMA);
+  const out = await withFallback(env, models(env, 6000), JUDGE, user, 2000, JUDGE_SCHEMA);
   const tier = Math.round(Number(out.tier));
   if (out.valid !== true || !(tier >= 1 && tier <= 5)) return { valid: false };
   return { valid: true, name: clean(out.name, 60).replace(/[,;=]/g, ' ').replace(/\s+/g, ' ') || answer, tier, listed: clean(out.listed, 60) };

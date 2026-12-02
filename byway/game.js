@@ -94,7 +94,7 @@
     return list;
   }
 
-  // One trip is always being written ahead, so starting usually doesn't wait.
+  // A trip is written ahead on the home and result screens, so starting usually doesn't wait.
   let nextTrip = null;
   function prepareTrip() {
     if (AI_URL && !nextTrip) nextTrip = writeTrip().catch(() => []);
@@ -257,7 +257,6 @@
     starting++;
     trip = { prompts, results: [], i: 0 };
     ask();
-    prepareTrip();
   }
 
   async function startTrip() {
@@ -421,6 +420,7 @@
     for (const r of trip.results) { if (r.answer) s.roads[r.answer.tier]++; else s.missed++; }
     store.set('stats', s);
 
+    prepareTrip();   // the next trip is written while this one's result is read
     const finished = trip;
     trip = { ...trip, i: STOPS };
     show('summary',
