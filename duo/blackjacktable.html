@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Blackjack Table — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="party.css">
+<style>
+/* Blackjack Table: the dealer at the top, one tile per player. Cards overlap so long hands and splits fit a phone. */
+:root { --accent-light: #1f7a5a; --accent-dark: #3fbf93; }
+.bj-table {
+  width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 10px; padding: 12px 10px;
+  border-radius: 30px; border: 7px solid #5b4030;
+  background: radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--felt) 82%, #fff) 0%, var(--felt) 55%, color-mix(in srgb, var(--felt) 78%, #000) 100%);
+  box-shadow: var(--shadow), inset 0 0 0 2px rgba(0, 0, 0, .25); color: #f4f0e3; user-select: none; -webkit-user-select: none;
+}
+.bj-dealer { --bj-w: clamp(38px, 11vw, 54px); display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.bj-dealer .pt-name { font-size: 14px; }
+.bj-dealer .bj-cards { max-width: 280px; gap: 0; }
+.bj-dealer .bj-empty + .bj-empty { margin-left: 6px; }
+.pt-seat { --bj-w: 28px; }
+.pt-others { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); align-items: start; }
+.pt-head { gap: 8px; }
+.bj-me { --bj-w: clamp(42px, 12vw, 58px); padding: 8px 10px; }
+.bj-me .pt-name { font-size: 15px; }
+.bj-me .pt-stack { font-size: 17px; }
+.bj-me .bj-hands { flex-direction: row; justify-content: center; }
+.bj-hands { display: flex; flex-direction: column; gap: 4px; width: 100%; min-height: calc(var(--bj-w) * 1.4 + 26px); }
+.bj-hand { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 4px 3px 2px; border-radius: 10px; border: 2px solid transparent; }
+.bj-active { border-color: rgba(255, 255, 255, .85); background: rgba(255, 255, 255, .08); }
+.bj-is-win, .bj-is-blackjack { border-color: #f2c94c; background: rgba(242, 201, 76, .18); }
+.bj-is-lose .bj-card, .bj-is-bust .bj-card { filter: brightness(.7); }
+.bj-meta { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.bj-me .bj-meta { font-size: 14px; }
+.bj-is-win .bj-meta, .bj-is-blackjack .bj-meta { color: #f7d977; }
+/* Every card but the last sits in a slot narrower than itself, and the slots shrink further when space runs out. */
+.bj-cards { display: flex; justify-content: center; width: 100%; min-width: 0; }
+.bj-slot { flex: 0 1 calc(var(--bj-w) * .56); min-width: 0; }
+.bj-slot:last-child { flex: none; width: var(--bj-w); }
+.bj-card { width: var(--bj-w); aspect-ratio: 5 / 7; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: calc(var(--bj-w) * .1) 0 0 calc(var(--bj-w) * .1); border-radius: calc(var(--bj-w) * .12); background: #fbf8ef; color: #171c24; font-family: var(--display); font-weight: 800; line-height: 1; box-shadow: 0 1px 3px rgba(0, 0, 0, .45), -1px 0 0 rgba(0, 0, 0, .12); }
+.bj-card b { font-size: calc(var(--bj-w) * .36); letter-spacing: -.06em; }
+.bj-card span { font-size: calc(var(--bj-w) * .36); }
+.bj-red { color: #c8233a; }
+.bj-back { border: calc(var(--bj-w) * .06) solid #fbf8ef; background: repeating-linear-gradient(45deg, #2f4f9a 0 5px, #25407f 5px 10px); }
+.bj-empty { background: none; box-shadow: none; border: 2px dashed rgba(255, 255, 255, .22); }
+
+.bj-panel { width: 100%; max-width: 640px; min-height: 60px; }
+.bj-betting { display: flex; flex-direction: column; gap: 8px; }
+.bj-prompt { margin: 0; font-weight: 700; text-align: center; }
+.bj-slider { width: 100%; height: 40px; margin: 0; accent-color: var(--accent); }
+.bj-quick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.bj-chipbtn { min-height: 42px; padding: 0 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-size: 14px; font-weight: 700; }
+.bj-chipbtn:hover:not(:disabled) { border-color: var(--accent); }
+.bj-go { min-height: 48px; font-size: 16px; }
+.bj-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.bj-btn { min-height: 54px; padding: 4px 2px; border-radius: 14px; border: 2px solid var(--line); background: var(--card); font-weight: 800; font-size: 16px; line-height: 1.15; }
+.bj-btn:hover:not(:disabled) { border-color: var(--accent); }
+.bj-stand { border-color: var(--accent); }
+.bj-hit { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+@media (max-width: 420px) {
+  .bj-table { padding: 10px 6px; border-width: 5px; border-radius: 24px; }
+  .pt-seat { --bj-w: 25px; }
+  .bj-btn { font-size: 15px; }
+  .bj-chipbtn { font-size: 13px; }
+}
+</style>
+</head>
+<body>
+<script src="party.js"></script>
+<script src="blackjacktable.js"></script>
+</body>
+</html>
