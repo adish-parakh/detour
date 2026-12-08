@@ -41,6 +41,11 @@
     if (midGame) set('st-tumbler', `Lock in progress · ${plural(tGame.guesses.length, 'guess', 'guesses')} in`);
     else if (tStats && tStats.played) set('st-tumbler', `${tStats.played} played · ${Math.round(100 * tStats.won / tStats.played)}% unlocked`);
 
+    const kStats = read('topbinz.v1.stats');
+    if (kStats && kStats.trips) set('st-topbinz', `Best trip ${kStats.best} · ${plural(kStats.trips, 'trip', 'trips')}`);
+    const yStats = read('yawyb.v1.stats');
+    if (yStats && yStats.plays) set('st-yawyb', `Best ${yStats.best} · ${plural(yStats.plays, 'game', 'games')}`);
+
     // Head-to-head games share one stats record, keyed by game id.
     const duo = read('duo.v1.stats') || {};
     Object.keys(duo).forEach((id) => {

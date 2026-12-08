@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Football Tic-Tac-Toe — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.footy3-grid {
+  display: grid;
+  grid-template-columns: minmax(0, .82fr) repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: min(100%, 480px);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.footy3-clock {
+  display: grid;
+  place-items: center;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.footy3-clock.footy3-low { color: #d43b3b; }
+
+.footy3-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  text-align: center;
+  line-height: 1.15;
+  box-shadow: var(--shadow);
+}
+.footy3-head b { font-family: var(--display); font-size: 14px; font-weight: 800; overflow-wrap: anywhere; }
+.footy3-head small { font-size: 10px; opacity: .85; overflow-wrap: anywhere; }
+
+.footy3-cell {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  padding: 4px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  transition: border-color .15s ease;
+}
+.footy3-cell[data-owner="0"] { border-color: var(--p0); background: color-mix(in srgb, var(--p0) 14%, var(--card)); }
+.footy3-cell[data-owner="1"] { border-color: var(--p1); background: color-mix(in srgb, var(--p1) 14%, var(--card)); }
+.footy3-cell.footy3-sel { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
+.footy3-cell.footy3-win { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 35%, transparent); }
+.footy3-mark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(44px, 17vw, 84px);
+  line-height: 1;
+  opacity: .2;
+  pointer-events: none;
+}
+.footy3-cell[data-owner="0"] .footy3-mark { color: var(--p0); }
+.footy3-cell[data-owner="1"] .footy3-mark { color: var(--p1); }
+.footy3-name { position: relative; font-size: 12.5px; font-weight: 700; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+@media (hover: hover) {
+  .footy3-grid[data-turn="0"] .footy3-cell[data-owner=""]:hover { border-color: var(--p0); }
+  .footy3-grid[data-turn="1"] .footy3-cell[data-owner=""]:hover { border-color: var(--p1); }
+}
+
+.footy3-panel { width: min(100%, 480px); }
+.footy3-prompt { margin: 0 0 8px; text-align: center; font-family: var(--display); font-weight: 800; font-size: 17px; }
+.footy3-form { display: flex; gap: 8px; }
+.footy3-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+.footy3-input:focus { outline: none; border-color: var(--accent); }
+.footy3-input:disabled { opacity: .55; }
+.footy3-form button { height: 44px; flex: none; }
+.footy3-hints { display: flex; flex-wrap: wrap; gap: 6px; min-height: 40px; margin-top: 8px; }
+.footy3-hint {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 14px;
+  font-weight: 600;
+}
+.footy3-hint:hover { border-color: var(--accent); }
+.footy3-note { min-height: 3em; margin: 8px 2px 0; text-align: center; color: var(--muted); font-weight: 600; }
+.footy3-note[data-tone="good"] { color: var(--accent); }
+.footy3-note[data-tone="bad"] { color: #d43b3b; }
+
+@media (max-width: 420px) {
+  .footy3-grid { gap: 5px; }
+  .footy3-head b { font-size: 12px; }
+  .footy3-head small { font-size: 9px; }
+  .footy3-name { font-size: 11px; }
+  .footy3-form { gap: 6px; }
+  .footy3-form .primary { padding: 9px 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .footy3-cell { transition: none; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="../byway/config.js"></script>
+<script src="footy3.js"></script>
+</body>
+</html>

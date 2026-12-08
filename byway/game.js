@@ -1,13 +1,30 @@
 (() => {
   'use strict';
 
+  // An edition is this same game under another name, with its own saved stats and perhaps a
+  // fixed theme (see topbinz/index.html). The page sets it before this script loads.
+  const EDITION = (() => {
+    const e = window.BYWAY_EDITION && typeof window.BYWAY_EDITION === 'object' ? window.BYWAY_EDITION : {};
+    return {
+      id: /^[a-z][a-z0-9]{1,15}$/.test(e.id || '') ? e.id : 'byway',
+      title: String(e.title || 'Byway').slice(0, 24),
+      theme: String(e.theme || ''),
+      lockTheme: e.lockTheme === true,
+      copy: e.copy && typeof e.copy === 'object' ? e.copy : {},
+    };
+  })();
+
   const E = BywayEngine;
   const TIERS = E.TIERS;
   const PROMPTS = BYWAY_PROMPTS.map(E.compile);
-  for (const p of PROMPTS) p.base = p.answers.length;
+  // The football questions (prompts-football.js) are a bank of their own: they are only drawn
+  // for a football trip, so they don't crowd an ordinary one.
+  const FOOTBALL = (Array.isArray(window.BYWAY_FOOTBALL) ? window.BYWAY_FOOTBALL : []).map(E.compile)
+    .filter((p, i, all) => !PROMPTS.some((o) => o.id === p.id) && all.findIndex((o) => o.id === p.id) === i);
+  for (const p of PROMPTS.concat(FOOTBALL)) p.base = p.answers.length;
   const STOPS = 6;
   const SECONDS = 20;
-  const STORE = 'byway.v1.';
+  const STORE = EDITION.id + '.v1.';
 
   // ---------- helpers ----------
 
@@ -44,7 +61,7 @@
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+    toastTimer = setTimeout(() => t.classList.remove('show'), Math.max(2600, msg.length * 55));   // long notices stay up longer
   }
 
   function shuffle(list) {
@@ -82,37 +99,119 @@
     return p;
   }
 
-  async function writeTrip() {
-    const out = await post('/trip', { n: STOPS, avoid: store.get('aiSeen', []) }, 45000);
+  // ---------- themes ----------
+  // A trip can be on one subject. The question writer does the work, so themes need the relay;
+  // football alone also has built-in questions to fall back on.
+
+  const THEMES = [
+    ['', 'Anything'], ['football', 'Football'], ['film and television', 'Film & TV'], ['music', 'Music'], ['video games', 'Video games'],
+    ['science', 'Science'], ['history', 'History'], ['geography', 'Geography'], ['food and drink', 'Food'],
+  ];
+  const themeKey = (t) => E.tokens(t).join(' ');
+  // Letters, digits, spaces and a little punctuation, 40 characters at most (the relay cleans it again).
+  // A theme that is really one of the presets becomes that preset.
+  function cleanTheme(v) {
+    const t = String(v == null ? '' : v).replace(/[^\p{L}\p{N} &'.,:!?+\/-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40).trim();
+    const preset = THEMES.find(([value, label]) => [value, label].some((x) => themeKey(x) === themeKey(t)));
+    return preset ? preset[0] : t;
+  }
+  const themeLabel = (t) => (THEMES.find((x) => x[0] === t) || [t, t.charAt(0).toUpperCase() + t.slice(1)])[1];
+  const isFootball = (t) => FOOTBALL.length >= STOPS && ['football', 'soccer', 'football soccer', 'association football', 'footy'].includes(themeKey(t));
+
+  // The theme in force: fixed by the edition, or the player's last choice, or ?theme=… in the address.
+  const asked = new URLSearchParams(location.search).get('theme');
+  let theme = EDITION.lockTheme ? cleanTheme(EDITION.theme) : AI_URL ? cleanTheme(asked != null ? asked : store.get('theme', '')) : '';
+  if (asked != null && AI_URL && !EDITION.lockTheme) store.set('theme', theme);
+
+  let themeTimer = 0;
+  function setTheme(v) {
+    const t = cleanTheme(v);
+    if (t === theme) return;
+    theme = t;
+    store.set('theme', t);
+    // The right trip starts being written once the choice has settled, not on every tap along the row.
+    clearTimeout(themeTimer);
+    themeTimer = setTimeout(prepareTrip, 900);
+  }
+
+  // Recently written questions, kept apart for each theme so the writer is told the right ones to avoid.
+  function recent(t) {
+    const by = store.get('aiSeenBy', {});
+    const list = t ? (by && typeof by === 'object' ? by[themeKey(t)] : null) : store.get('aiSeen', []);
+    return Array.isArray(list) ? list : [];
+  }
+  function remember(t, questions) {
+    if (!t) { store.set('aiSeen', questions.concat(recent('')).slice(0, 40)); return; }
+    const by = store.get('aiSeenBy', {});
+    const key = themeKey(t);
+    const next = { [key]: questions.concat(recent(t)).slice(0, 40) };
+    // Only the last few themes are kept, most recent first.
+    for (const k of by && typeof by === 'object' ? Object.keys(by) : []) if (!(k in next) && Object.keys(next).length < 8) next[k] = by[k];
+    store.set('aiSeenBy', next);
+  }
+
+  // Gives { list, themed }: the written questions, and whether they are on the theme asked for.
+  async function writeTrip(t) {
+    const out = await post('/trip', t ? { n: STOPS, avoid: recent(t), theme: t } : { n: STOPS, avoid: recent('') }, 45000);
     const list = [];
     for (const x of Array.isArray(out.questions) ? out.questions : []) {
       try {
-        const p = fromRaw({ q: x.q, a: x.tiers.map((t) => t.join(',')).join(';'), note: x.note, names: x.people });
+        const p = fromRaw({ q: x.q, a: x.tiers.map((tier) => tier.join(',')).join(';'), note: x.note, names: x.people });
         if (p.answers.length >= 12 && !list.some((o) => o.id === p.id)) list.push(p);
       } catch { /* a malformed question is simply left out */ }
     }
-    return list;
+    // A themed reply has to say the theme was used; one that doesn't (an older relay, say) is a general trip.
+    return { list, themed: !!t && out.themed === true };
   }
 
   // A trip is written ahead on the home and result screens, so starting usually doesn't wait.
-  let nextTrip = null;
+  // Trips are kept by theme: one written for "anything" is never handed to a football trip.
+  const ahead = new Map();
   function prepareTrip() {
-    if (AI_URL && !nextTrip) nextTrip = writeTrip().catch(() => []);
+    if (!AI_URL || ahead.has(theme)) return;
+    for (const k of [...ahead.keys()]) if (ahead.size >= 2) ahead.delete(k);   // the last other theme is kept in case the player goes back
+    const t = theme;
+    const job = writeTrip(t).catch(() => null);
+    ahead.set(t, job);
+    // A trip that failed isn't kept: the next visit to the home screen tries again.
+    job.then((got) => { if (!got && ahead.get(t) === job) ahead.delete(t); });
+  }
+
+  // Built-in questions for the theme in force: football has its own, everything else shares the general bank.
+  function builtIn(n) {
+    return isFootball(theme) ? { prompts: draw(FOOTBALL, 'seenFootball', n), label: themeLabel(theme) } : { prompts: drawPrompts(n), label: '' };
   }
 
   // n prompts for a trip: freshly written where possible, topped up from the bank.
   // `alive` says whether the caller still wants them once they arrive.
+  // Gives { prompts, fresh, label, notice }: `label` names the theme the trip really is on, and
+  // `notice` is what to tell the player when it isn't quite what was asked for.
   async function takeTrip(n, alive) {
-    let fresh = [];
+    const want = theme, name = themeLabel(want);
+    let got = null;
     if (AI_URL) {
       prepareTrip();
-      const waiting = nextTrip;
-      fresh = (await waiting).slice(0, n);
+      const waiting = ahead.get(want);
+      got = await waiting;
       if (alive && !alive()) return null;
-      if (nextTrip === waiting) nextTrip = null;
+      if (ahead.get(want) === waiting) ahead.delete(want);
     }
-    if (fresh.length) store.set('aiSeen', fresh.map((p) => p.q).concat(store.get('aiSeen', [])).slice(0, 40));
-    return { prompts: fresh.concat(fresh.length < n ? drawPrompts(n - fresh.length) : []), fresh: fresh.length };
+    const onTheme = !want || !!(got && got.themed);
+    const football = isFootball(want);
+    // General questions written in place of a football trip aren't used: football has a bank of its own.
+    const fresh = got && (onTheme || !football) ? got.list.slice(0, n) : [];
+    if (fresh.length) remember(onTheme ? want : '', fresh.map((p) => p.q));
+    const short = n - fresh.length;
+    const prompts = fresh.concat(!short ? [] : football ? draw(FOOTBALL, 'seenFootball', short, fresh) : drawPrompts(short));
+    const bank = football ? 'built-in football questions' : want ? 'built-in general questions' : 'built-in questions';
+    let label = want && (football || (onTheme && fresh.length)) ? name : '';
+    let notice = null;
+    if (!AI_URL) { /* no writer to speak of: the bank is the game */ }
+    else if (!got) notice = want && !football ? `The question writer is busy, so no ${name} trip could be written. Playing the ${bank}.` : `The question writer is busy. Playing the ${bank}.`;
+    else if (!onTheme) notice = football ? `The question writer couldn't write a ${name} trip. Playing the ${bank}.` : `A ${name} trip couldn't be written. Playing general questions instead.`;
+    else if (!fresh.length) notice = `The question writer came back empty-handed. Playing the ${bank}.`;
+    else if (short && want) notice = `Only ${fresh.length} ${name} ${fresh.length === 1 ? 'question' : 'questions'} could be written. The rest are from the ${bank}.`;
+    return { prompts, fresh: fresh.length, label, notice };
   }
 
   // Asks the judge about an answer that isn't listed. Gives { name, tier, typed } when it counts,
@@ -150,25 +249,31 @@
 
   const stage = $('#stage');
   let timed = store.get('timed', true);
-  let trip = null;       // { prompts, results: [{ answer, points, how }], i }
+  let trip = null;       // { prompts, results: [{ answer, points, how }], i, label }
   let ticker = 0;
   let guard = null;      // set while a convoy is running: asks before leaving it
 
   const blankStats = () => ({ trips: 0, best: 0, total: 0, roads: [0, 0, 0, 0, 0], missed: 0 });
   const getStats = () => ({ ...blankStats(), ...store.get('stats', {}) });
 
-  // Questions don't repeat until the whole bank has been seen.
-  function drawPrompts(n) {
-    let seen = new Set(store.get('seen', []));
-    let pool = PROMPTS.filter((p) => !seen.has(p.id));
-    if (pool.length < n) { seen = new Set(); pool = PROMPTS.slice(); }
+  // Questions don't repeat until the whole bank has been seen. `key` is where a bank's seen
+  // list is kept; `taken` are questions already in the trip, which are never drawn again.
+  function draw(bank, key, n, taken) {
+    const free = bank.filter((p) => !(taken || []).some((o) => o.id === p.id));
+    let seen = new Set(store.get(key, []));
+    let pool = free.filter((p) => !seen.has(p.id));
+    if (pool.length < n) { seen = new Set(); pool = free.slice(); }
     const picked = shuffle(pool).slice(0, n);
     for (const p of picked) seen.add(p.id);
-    store.set('seen', [...seen]);
+    store.set(key, [...seen]);
     return picked;
   }
+  const drawPrompts = (n) => draw(PROMPTS, 'seen', n);
 
   const tripScore = () => trip.results.reduce((sum, r) => sum + r.points, 0);
+
+  // "Football trip", for a trip on a theme the player chose. An edition with a fixed theme doesn't need telling.
+  const tripName = (t) => (t.label && !EDITION.lockTheme ? t.label + ' trip' : '');
 
   // The most a trip could score: some questions have no answer rare enough for the top roads.
   const possible = (t) => t.prompts.reduce((sum, p) => sum + TIERS[Math.max(...p.answers.map((a) => a.tier))].points, 0);
@@ -236,13 +341,15 @@
     starting++;
     prepareTrip();
     const s = getStats();
+    const bank = isFootball(theme) ? FOOTBALL : PROMPTS;
     show('home',
-      el('div', { class: 'eyebrow', text: 'Unlimited trivia trips' }),
-      el('h2', { text: 'Take the answer less travelled.' }),
-      el('p', { class: 'lede', text: 'Every stop is a broad question with dozens or hundreds of right answers. Anyone can say the obvious one. The rarer yours is, the more it scores. ' + (AI_URL
+      el('div', { class: 'eyebrow', text: EDITION.copy.eyebrow || 'Unlimited trivia trips' }),
+      el('h2', { text: EDITION.copy.headline || 'Take the answer less travelled.' }),
+      el('p', { class: 'lede', text: (EDITION.copy.lede || 'Every stop is a broad question with dozens or hundreds of right answers. Anyone can say the obvious one. The rarer yours is, the more it scores.') + ' ' + (AI_URL
         ? 'Fresh questions are written for every trip, and a live judge checks any answer that is not on the list.'
-        : `${PROMPTS.length} questions, ${PROMPTS.reduce((n, p) => n + p.answers.length, 0).toLocaleString()} answers.`) }),
+        : `${bank.length} questions, ${bank.reduce((n, p) => n + p.answers.length, 0).toLocaleString()} answers.`) }),
       el('ul', { class: 'ladder' }, ladder()),
+      themePicker(),
       el('div', { class: 'cta' },
         el('button', { type: 'button', class: 'primary', id: 'startBtn', text: 'Start a trip', onclick: startTrip }),
         el('button', { type: 'button', class: 'ghost big', id: 'convoyBtn', text: 'Play with friends', onclick: () => { if (window.BywayConvoy) BywayConvoy.open(); } })),
@@ -251,28 +358,54 @@
     $('#startBtn').focus({ preventScroll: true });
   }
 
+  // The theme control on the home screen: a row of ready-made themes and a field for the player's own.
+  // Themed trips are written by the relay, so without it (or in an edition with a fixed theme) there is no control.
+  function themePicker() {
+    if (!AI_URL || EDITION.lockTheme) return null;
+    const own = el('input', {
+      type: 'text', id: 'ownTheme', maxlength: '40', placeholder: 'Your own…', autocomplete: 'off',
+      spellcheck: 'false', enterkeyhint: 'done', 'aria-label': 'Your own theme',
+    });
+    const chips = THEMES.map(([value, label]) => el('button', { type: 'button', class: 'tchip', text: label, onclick: () => choose(value) }));
+    const paint = () => {
+      const mine = !THEMES.some((x) => x[0] === theme);
+      chips.forEach((b, i) => b.setAttribute('aria-pressed', String(THEMES[i][0] === theme)));
+      own.value = mine ? theme : '';
+      own.classList.toggle('on', mine);
+    };
+    const choose = (v) => { setTheme(v); paint(); };
+    // "change" comes on Enter and on leaving the field, so tapping Start straight after typing still counts.
+    own.addEventListener('change', () => choose(own.value));
+    own.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); choose(own.value); } });
+    paint();
+    return el('div', { class: 'themes', role: 'group', 'aria-label': 'Theme' },
+      el('span', { class: 'themes-lab', text: 'Theme' }),
+      el('div', { class: 'tchips' }, chips, own));
+  }
+
   let starting = 0;   // goes up whenever a pending start should be dropped
 
-  function begin(prompts) {
+  function begin(prompts, label) {
     starting++;
-    trip = { prompts, results: [], i: 0 };
+    trip = { prompts, results: [], i: 0, label: label || '' };
     ask();
   }
 
   async function startTrip() {
-    if (!AI_URL) { begin(drawPrompts(STOPS)); return; }
+    const stock = () => { const b = builtIn(STOPS); begin(b.prompts, b.label); };
+    if (!AI_URL) { stock(); return; }
     const turn = ++starting;
     trip = null;
     show('home loading',
       el('div', { class: 'eyebrow', text: 'Getting ready' }),
-      el('h2', { text: 'Writing fresh questions…' }),
+      el('h2', { text: theme ? `Writing ${themeLabel(theme)} questions…` : 'Writing fresh questions…' }),
       el('p', { class: 'lede', text: 'A new set is written for every trip. This can take a few seconds.' }),
       el('div', { class: 'under' },
-        el('button', { type: 'button', class: 'linkish', text: 'Play the built-in questions instead', onclick: () => begin(drawPrompts(STOPS)) })));
+        el('button', { type: 'button', class: 'linkish', text: 'Play the built-in questions instead', onclick: stock })));
     const got = await takeTrip(STOPS, () => turn === starting);
     if (!got) return;
-    if (!got.fresh) toast('The question writer is busy. Playing the built-in questions.');
-    begin(got.prompts);
+    if (got.notice) toast(got.notice);
+    begin(got.prompts, got.label);
   }
 
   function ask() {
@@ -323,7 +456,7 @@
 
     show('ask',
       strip(),
-      el('div', { class: 'eyebrow', text: `Stop ${trip.i + 1} of ${STOPS}` }),
+      el('div', { class: 'eyebrow', text: `Stop ${trip.i + 1} of ${STOPS}` + (tripName(trip) ? ' · ' + tripName(trip) : '') }),
       el('h2', { text: p.q }),
       clock,
       form,
@@ -390,7 +523,7 @@
 
     show('reveal',
       strip(),
-      el('div', { class: 'eyebrow', text: `Stop ${trip.i + 1} of ${STOPS}` }),
+      el('div', { class: 'eyebrow', text: `Stop ${trip.i + 1} of ${STOPS}` + (tripName(trip) ? ' · ' + tripName(trip) : '') }),
       el('p', { class: 'q', text: p.q }),
       verdict,
       board(p, r.answer ? p.answers.indexOf(r.answer) : -1),
@@ -425,7 +558,7 @@
     trip = { ...trip, i: STOPS };
     show('summary',
       strip(),
-      el('div', { class: 'eyebrow', text: 'Trip complete' }),
+      el('div', { class: 'eyebrow', text: tripName(finished) ? tripName(finished) + ' complete' : 'Trip complete' }),
       el('div', { class: 'total' }, el('b', { text: String(score) }), el('span', { text: `of a possible ${outOf}` })),
       el('div', { class: 'title' }, rank(score, outOf), isBest && s.trips > 1 ? el('span', { class: 'badge', text: 'New best' }) : null),
       el('ol', { class: 'legs' }, finished.prompts.map((p, i) => {
@@ -445,7 +578,7 @@
 
   function share(t, score, outOf) {
     const marks = ['▁', '▂', '▄', '▆', '█'];
-    const text = `Byway · ${score}/${outOf} · ${rank(score, outOf)}\n` + t.results.map((r) => (r.answer ? marks[r.answer.tier] : '·')).join(' ');
+    const text = `${EDITION.title}${tripName(t) ? ' · ' + tripName(t) : ''} · ${score}/${outOf} · ${rank(score, outOf)}\n` + t.results.map((r) => (r.answer ? marks[r.answer.tier] : '·')).join(' ');
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => toast('Result copied'), () => toast(text));
     } else {
@@ -491,9 +624,10 @@
 
   $('#statsBtn').addEventListener('click', showStats);
   $('#resetBtn').addEventListener('click', () => {
-    if (!confirm('Clear your Byway stats and seen-question history?')) return;
+    if (!confirm(`Clear your ${EDITION.title} stats and seen-question history?`)) return;
     store.set('stats', blankStats());
     store.set('seen', []);
+    store.set('seenFootball', []);
     $('#statsDlg').close();
     if (!trip && !guard) home();
     toast('Stats cleared');
@@ -502,9 +636,10 @@
   document.querySelectorAll('dialog').forEach((dlg) => dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }));
 
   // What the convoy (multiplayer) script needs from this one.
+  // A convoy can be dealt football questions too, so the bank it knows is both lists together.
   window.BywayKit = {
-    el, show, toast, store, PROMPTS, TIERS, STOPS, tierClass, drawPrompts, home, board,
-    live: !!AI_URL, takeTrip, fromRaw, judge, admit,
+    el, show, toast, store, PROMPTS: PROMPTS.concat(FOOTBALL), TIERS, STOPS, tierClass, drawPrompts, home, board,
+    live: !!AI_URL, takeTrip, fromRaw, judge, admit, title: EDITION.title,
     setGuard(fn) { guard = fn; },
   };
 

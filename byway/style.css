@@ -184,6 +184,26 @@ dialog .ladder { margin: 0 0 14px; }
 .t4 { --tc: var(--t4); }
 .tx { --tc: var(--miss); }
 
+/* theme picker */
+
+.themes { display: grid; gap: 7px; margin-top: 20px; }
+.themes-lab { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.tchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tchip, #ownTheme {
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--card);
+  padding: 5px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.tchip:hover { border-color: var(--ink); }
+.tchip[aria-pressed="true"], #ownTheme.on { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+#ownTheme { flex: 1 1 130px; min-width: 0; max-width: 240px; background: var(--bg); }
+#ownTheme::placeholder { color: var(--muted); font-weight: 600; }
+#ownTheme:focus { outline: none; border-color: var(--accent); background: var(--bg); color: var(--ink); }
+
 /* route strip */
 
 .strip { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 18px; }

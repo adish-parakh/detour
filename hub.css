@@ -102,6 +102,9 @@ main { display: block; }
 }
 .go svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
+.topbinz { --accent: #1c7a45; --sea: #dfeee3; }
+.yawyb { --accent: #7a4fd0; --sea: #ece6f7; }
+
 /* Head-to-head games share one accent; their art carries its own colours. */
 .duo { --accent: #3157d5; --sea: #e6e9f2; }
 .duo-shelf { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
@@ -117,6 +120,8 @@ main { display: block; }
   .overland { --accent: #2db491; --on-accent: #0f141b; --sea: #0e1319; --land: #1c2530; --c1: #ece5d3; --c2: #2db491; --c3: #c986b9; }
   .byway { --accent: #58c999; --on-accent: #0f141b; --sea: #0f1411; --t0: #8f979e; --t1: #5aa0d8; --t2: #3fbf90; --t3: #eaa145; --t4: #e35c9f; }
   .tumbler { --accent: #7d95ff; --on-accent: #0f141b; --sea: #0e1326; --set: #5877ff; --out: #1d2441; --outfg: #7882a8; --loose: #ff8a70; --loosebg: #3a1e24; }
+  .topbinz { --accent: #4cc27f; --on-accent: #0f141b; --sea: #0f1712; }
+  .yawyb { --accent: #a98cf0; --on-accent: #0f141b; --sea: #15111f; }
   .duo { --accent: #7d95ff; --on-accent: #0f141b; --sea: #131a2a; }
   .phrasebook { --accent: #e0775a; --on-accent: #1a1410; --sea: #14110e; --paper: #231f1a; --word: #ece4d4; --faint: #9a917f; --rule: #3a3229; }
 }

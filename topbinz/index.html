@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Topbinz — football trivia where the rare answer wins</title>
+<link rel="stylesheet" href="../byway/style.css">
+<!-- Topbinz is Byway's football edition: the same game and the same scripts, told below to keep
+     to football and to save its stats under its own name. Only the colours and words differ. -->
+<style>
+:root { --bg: #eef3e9; --line: #d3dcc9; --accent: #15803d; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0c140e; --card: #142018; --line: #24362a; --accent: #4ade80; --on-accent: #08130b; }
+}
+.logo .main { stroke-width: 3.4; stroke-linejoin: round; }
+.logo circle { fill: var(--on-accent); }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="lead">
+  <a class="hub-link" href="../index.html" title="All games" aria-label="All games"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></a>
+  <button type="button" class="brand" id="homeBtn" aria-label="Topbinz home">
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+      <rect x="2" y="2" width="36" height="36" rx="9"/>
+      <path class="main" d="M9 32 V11 H31 V32"/>
+      <circle cx="25.5" cy="16.5" r="3.4"/>
+    </svg>
+    <span>Topbinz</span>
+  </button>
+  </div>
+  <nav class="actions">
+    <button type="button" class="ghost" id="clockBtn" aria-pressed="true"></button>
+    <button type="button" class="ghost" id="statsBtn">Stats</button>
+    <button type="button" class="ghost" id="helpBtn">How to play</button>
+  </nav>
+</header>
+
+<main>
+  <section id="stage" class="stage" aria-live="polite"></section>
+</main>
+
+<dialog id="helpDlg">
+  <form method="dialog">
+    <h2>How to play</h2>
+    <p>Topbinz is football trivia in six stops. Every stop asks a broad football question with plenty of right answers, and you type one.</p>
+    <p><strong>The less obvious your answer, the more it scores.</strong> Anyone can name the big club or the famous striker. Answers are sorted into five roads:</p>
+    <ul class="ladder" id="helpLadder"></ul>
+    <p>A wrong answer costs nothing but time, so keep trying until the clock runs out. Small typos are forgiven, and a surname is enough for a player or manager. Switch the clock off for a relaxed game.</p>
+    <p>There is no daily limit. Fresh football questions are written for every trip, and a live judge checks any answer that isn't on the list. If the question writer can't be reached, Topbinz plays from its built-in football questions.</p>
+    <p><strong>Convoy</strong> is the same trip with friends, each on their own device. One of you starts a convoy and shares the four-letter code. Everyone answers at once, and if two of you pick the same answer you split its points.</p>
+    <div class="dlg-actions"><button class="primary" value="ok">Got it</button></div>
+  </form>
+</dialog>
+
+<dialog id="statsDlg">
+  <form method="dialog">
+    <h2>Your trips</h2>
+    <div class="statgrid" id="statGrid"></div>
+    <h3>Answers by road</h3>
+    <div class="dist" id="statDist"></div>
+    <div class="dlg-actions">
+      <button type="button" class="ghost" id="resetBtn">Reset</button>
+      <button class="primary" value="ok">Close</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+// Read by ../byway/game.js. `id` names this edition's saved data (topbinz.v1.…), so its stats and
+// best trip are its own; `lockTheme` keeps every trip on `theme` and hides the theme picker.
+window.BYWAY_EDITION = {
+  id: 'topbinz',
+  title: 'Topbinz',
+  theme: 'football',
+  lockTheme: true,
+  copy: {
+    eyebrow: 'Unlimited football trivia',
+    headline: 'Find the top corner.',
+    lede: 'Every stop is a broad football question with plenty of right answers. Anyone can name the obvious one. The rarer yours is, the more it scores.',
+  },
+};
+</script>
+<script src="../byway/prompts.js"></script>
+<script src="../byway/prompts-nature.js"></script>
+<script src="../byway/prompts-culture.js"></script>
+<script src="../byway/prompts-football.js"></script>
+<script src="../byway/engine.js"></script>
+<script src="../byway/config.js"></script>
+<script src="../byway/game.js"></script>
+<script src="../byway/convoy.js"></script>
+</body>
+</html>

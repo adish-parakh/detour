@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yawyb — here are the answers, what was the question?</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="lead">
+  <a class="hub-link" href="../index.html" title="All games" aria-label="All games"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></a>
+  <button type="button" class="brand" id="homeBtn" aria-label="Yawyb home">
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+      <rect x="2" y="2" width="36" height="36" rx="9"/>
+      <path class="main" d="M20 6 V32"/>
+      <path class="side" d="M20 14 C20 22, 10 21, 10 31"/>
+    </svg>
+    <span>Yawyb</span>
+  </button>
+  </div>
+  <nav class="actions">
+    <button type="button" class="ghost" id="paceBtn" aria-pressed="true"></button>
+    <button type="button" class="ghost" id="helpBtn">How to play</button>
+  </nav>
+</header>
+
+<main>
+  <section id="stage" class="stage"></section>
+</main>
+
+<dialog id="helpDlg">
+  <form method="dialog">
+    <h2>How to play</h2>
+    <p>Yawyb is Byway backwards. Byway names a category and asks you for an answer. Here you get the answers and have to work out the category.</p>
+    <p>Each round shows up to eight clues, one at a time. They are all answers to the same hidden question, starting with the ones almost nobody would say and ending with the giveaway. Pick the category from the eight on offer whenever you think you know it.</p>
+    <p><strong>The fewer clues on the table, the more a correct pick scores:</strong></p>
+    <div id="helpScale"></div>
+    <p>A wrong pick is struck out and costs you a clue: the next one turns over and the round is worth less. The round ends when you find the category or the clues run out.</p>
+    <p>Clues turn over by themselves every few seconds. Use the button in the header to turn them over yourself instead. On a keyboard, <kbd>N</kbd> is the next clue and <kbd>1</kbd> to <kbd>8</kbd> pick a category.</p>
+    <p><strong>Two players</strong> take turns on one device, three or six rounds each. Highest total wins.</p>
+    <div class="dlg-actions"><button class="primary" value="ok">Got it</button></div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<!-- Byway's question banks and rules. After each general bank the page notes how long the list
+     has grown, so game.js can tell which bank a question came from. -->
+<script src="../byway/prompts.js"></script>
+<script>window.YAWYB_MARKS = [BYWAY_PROMPTS.length];</script>
+<script src="../byway/prompts-nature.js"></script>
+<script>window.YAWYB_MARKS.push(BYWAY_PROMPTS.length);</script>
+<script src="../byway/prompts-culture.js"></script>
+<script>window.YAWYB_MARKS.push(BYWAY_PROMPTS.length);</script>
+<script src="../byway/prompts-football.js"></script>
+<script src="../byway/engine.js"></script>
+<script src="../byway/config.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

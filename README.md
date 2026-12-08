@@ -6,9 +6,11 @@ Small puzzle games and head-to-head games in one installable web app.
 - **Byway** — trivia where the less obvious answer scores more.
 - **Tumbler** — find the hidden word, or set your own and send a friend the code.
 - **Phrasebook** — work out the language from a page of everyday words.
+- **Topbinz** — Byway, football only.
+- **Yawyb** — Byway backwards: see the answers, work out the question.
 
-Head-to-head games (`duo/`), each for two players on one device or against the computer:
-Poker, Pool, Football, Grand Prix, Bluff, Last Card, Pinpoint, Chess, Checkers, Four in a Row, Reversi,
+Head-to-head games (`duo/`), each for two players on one device, online with a room code (`duo/online.js`),
+or against the computer: Poker, Blackjack, Football Tic-Tac-Toe, Pool, Football, Grand Prix, Bluff, Last Card, Pinpoint, Chess, Checkers, Four in a Row, Reversi,
 Five in a Row, Noughts & Crosses, Dots & Boxes, Mancala, Sea Battle, Pairs, Air Hockey, Rally, Tank Duel,
 Light Trails, Sumo Push, Archery Duel, Penalty Shootout, Tug of War, Quick Draw and High Roller (play chips only).
 They share one page shell, `duo/shell.js` and `duo/shell.css`.

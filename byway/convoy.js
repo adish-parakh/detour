@@ -13,6 +13,7 @@ var BywayConvoy = (() => {
   'use strict';
 
   const { el, show, toast, store, PROMPTS, TIERS, STOPS, tierClass } = BywayKit;
+  const NAME = BywayKit.title || 'Byway';   // the edition's name (Byway, Topbinz)
 
   const SECONDS = 30;          // per stop; a little longer than solo, for phone keyboards
   const GRACE = 2500;          // how long the host waits past the clock for late answers
@@ -88,6 +89,8 @@ var BywayConvoy = (() => {
     show(cls, ...kids);
   }
 
+  // "Football trip · " when the host dealt a themed trip. An older host sends no label.
+  const themed = () => (typeof snap.label === 'string' && snap.label ? snap.label.slice(0, 40) + ' trip · ' : '');
   const me = () => snap.players.find((p) => p.pid === pid) || { pid, name: myName, score: 0, results: [], here: true, locked: false };
   const hostName = () => (snap.players.find((p) => p.pid === snap.host) || { name: 'the host' }).name;
   // Names of the other players who gave the same answer at a stop.
@@ -190,7 +193,7 @@ var BywayConvoy = (() => {
     if (type === 'offline') return "Couldn't load the multiplayer part. Check your internet connection and try again.";
     if (type === 'peer-unavailable') return 'No convoy is using that code. Check it with your host.';
     if (type === 'full') return `That convoy is full (${MAX_PLAYERS} travellers).`;
-    if (type === 'old') return 'You and the host have different versions of Byway. Both of you refresh the page, then try again.';
+    if (type === 'old') return `You and the host have different versions of ${NAME}. Both of you refresh the page, then try again.`;
     if (type === 'browser-incompatible') return "This browser can't make the direct connection a convoy needs.";
     return "Couldn't connect. Check your internet connection and try again.";
   }
@@ -502,7 +505,9 @@ var BywayConvoy = (() => {
     const got = await BywayKit.takeTrip(STOPS);
     if (host !== mine) return;   // the convoy ended while the questions were being written
     host.writing = false;
-    if (BywayKit.live && !got.fresh) toast('The question writer is busy. Using the built-in questions.');
+    // The trip is on the host's theme. If it couldn't be written as asked, the host is told why.
+    if (got.notice) toast(got.notice);
+    host.label = got.label || '';
     for (const p of got.prompts) {
       if (!BY_ID.has(p.id)) BY_ID.set(p.id, p);
       const q = BY_ID.get(p.id);
@@ -571,7 +576,7 @@ var BywayConvoy = (() => {
   function snapshot() {
     return {
       t: 'snap', code, host: pid, phase: host.phase, round: host.round, i: host.i, ids: host.ids, seconds: SECONDS,
-      writing: !!host.writing, adds: host.adds || {},
+      writing: !!host.writing, adds: host.adds || {}, label: host.label || '',
       left: host.phase === 'ask' ? Math.max(0, host.deadline - Date.now()) : 0,
       players: [...host.players.values()].map((p) => ({
         pid: p.pid, name: p.name, score: p.score, here: p.here,
@@ -655,7 +660,7 @@ var BywayConvoy = (() => {
       el('h2', { class: 'small', text: message }),
       last && last.phase !== 'lobby' ? standings(last.players, last) : null,
       el('div', { class: 'cta' },
-        el('button', { type: 'button', class: 'primary', id: 'backBtn', text: 'Back to Byway', onclick: BywayKit.home })),
+        el('button', { type: 'button', class: 'primary', id: 'backBtn', text: 'Back to ' + NAME, onclick: BywayKit.home })),
     );
     document.getElementById('backBtn').focus({ preventScroll: true });
   }
@@ -791,13 +796,13 @@ var BywayConvoy = (() => {
       el('div', { class: 'eyebrow', text: 'Convoy code' }),
       el('div', { class: 'code', 'aria-label': 'Convoy code ' + code.split('').join(' ') }, code.split('').map((ch) => el('span', { text: ch }))),
       el('p', { class: 'lede', text: isHost
-        ? 'Send your friends this code or the invite link. They choose “Play with friends” in Byway and join.'
+        ? 'Send your friends this code or the invite link. They choose “Play with friends” in ' + NAME + ' and join.'
         : `You're in. ${hostName()} starts the trip when everyone has arrived.` }),
       el('div', { class: 'invite' },
         el('button', { type: 'button', class: 'ghost', text: 'Copy invite link', onclick: () => copy(inviteUrl(), 'Invite link copied') }),
         canShare ? el('button', {
           type: 'button', class: 'ghost', text: 'Share…',
-          onclick: () => navigator.share({ title: 'Byway convoy', text: `Join my Byway convoy with the code ${code}`, url: inviteUrl() }).catch(() => { /* cancelled */ }),
+          onclick: () => navigator.share({ title: NAME + ' convoy', text: `Join my ${NAME} convoy with the code ${code}`, url: inviteUrl() }).catch(() => { /* cancelled */ }),
         }) : null),
       el('h3', { class: 'sub', text: `In the convoy · ${snap.players.length} of ${MAX_PLAYERS}` }),
       el('ul', { class: 'crew', id: 'crew' }, crewItems()),
@@ -889,7 +894,7 @@ var BywayConvoy = (() => {
 
     view('ask',
       strip(self),
-      el('div', { class: 'eyebrow', text: `Stop ${stop + 1} of ${STOPS} · Convoy ${code}` }),
+      el('div', { class: 'eyebrow', text: `Stop ${stop + 1} of ${STOPS} · ${themed()}Convoy ${code}` }),
       el('h2', { text: p.q }),
       clock,
       slot,
@@ -970,7 +975,7 @@ var BywayConvoy = (() => {
 
     view('reveal',
       strip(self),
-      el('div', { class: 'eyebrow', text: `Stop ${stop + 1} of ${STOPS} · Convoy ${code}` }),
+      el('div', { class: 'eyebrow', text: `Stop ${stop + 1} of ${STOPS} · ${themed()}Convoy ${code}` }),
       el('p', { class: 'q', text: p.q }),
       verdict,
       picks,
@@ -1034,7 +1039,7 @@ var BywayConvoy = (() => {
       const r = self.results[n];
       return r && r.a >= 0 ? marks[BY_ID.get(id).answers[r.a].tier] : '·';
     }).join(' ');
-    copy(`Byway convoy · ${ord} of ${from.players.length} · ${self.score} pts\n${row}`, 'Result copied');
+    copy(`${NAME} convoy · ${ord} of ${from.players.length} · ${self.score} pts\n${row}`, 'Result copied');
   }
 
   // ---------- page lifecycle ----------

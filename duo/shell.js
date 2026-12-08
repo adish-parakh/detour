@@ -17,6 +17,9 @@
   };
   const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ } };
 
+  // Games whose hidden hands aren't ready for play across two devices yet.
+  const NO_ONLINE = ['poker', 'bluff', 'lastcard', 'seabattle', 'pinpoint', 'shootout'];
+
   const Duo = (window.Duo = { el });
 
   Duo.init = (game) => {
@@ -24,7 +27,7 @@
     const prefs = read('duo.v1.prefs.' + id, {});
     const hasCpu = game.cpu !== false;
     const hasTwo = game.twoPlayer !== false;
-    let mode = hasCpu && hasTwo ? (prefs.mode === '2p' ? '2p' : 'cpu') : hasCpu ? 'cpu' : '2p';
+    let prefMode = hasCpu && hasTwo ? (prefs.mode === '2p' ? '2p' : 'cpu') : hasCpu ? 'cpu' : '2p';
     const opt = {};
     (game.options || []).forEach((o) => {
       const saved = prefs.opt && prefs.opt[o.id];
@@ -33,6 +36,10 @@
     const tally = [0, 0];
     let cleanups = [];
     let ctx = null;
+    // Playing across two devices (see online.js): null, or { role: 'host' | 'guest', code, coarse, text }.
+    let net = null;
+    let netApi = null;
+    const canOnline = hasTwo && game.online !== false && !NO_ONLINE.includes(id);
 
     document.title = game.title + ' — Detour';
     const root = document.documentElement;
@@ -54,19 +61,32 @@
     seg.setAttribute('role', 'group');
     seg.setAttribute('aria-label', 'Opponent');
     const modeBtns = {};
-    if (hasCpu && hasTwo) {
-      [['cpu', 'vs Computer'], ['2p', '2 players']].forEach(([m, label]) => {
+    const modes = [];
+    if (hasCpu) modes.push(['cpu', 'vs Computer']);
+    if (hasTwo) modes.push(['2p', '2 players']);
+    if (modes.length > 1 || canOnline) {
+      modes.forEach(([m, label]) => {
         const b = el('button', '', label);
         b.type = 'button';
-        b.addEventListener('click', () => { if (mode !== m) { mode = m; tally[0] = tally[1] = 0; save(); begin(); } });
+        b.addEventListener('click', () => {
+          if (net) { prefMode = m; save(); netApi.leave(); return; }
+          if (prefMode !== m) { prefMode = m; tally[0] = tally[1] = 0; save(); begin(); }
+        });
         modeBtns[m] = b;
         seg.append(b);
       });
+      if (canOnline) {
+        const b = el('button', '', 'Online');
+        b.type = 'button';
+        b.addEventListener('click', () => loadOnline().then((api) => api.open(), () => { /* stays offline */ }));
+        modeBtns.online = b;
+        seg.append(b);
+      }
       actions.append(seg);
     }
     const newBtn = el('button', 'ghost', 'New game');
     newBtn.type = 'button';
-    newBtn.addEventListener('click', () => begin());
+    newBtn.addEventListener('click', () => { if (net && net.role === 'guest') netApi.request('new'); else begin(); });
     const helpBtn = el('button', 'ghost', 'How to play');
     helpBtn.type = 'button';
     actions.append(newBtn, helpBtn);
@@ -112,6 +132,21 @@
     banner.append(bannerText, again);
     main.append(optBar, chips, status, stage, banner);
 
+    // Online play: a line saying which room this is, and a cover for the moments when the
+    // screen belongs to the other player (hidden hands). Both sit outside <main>, which is
+    // the part mirrored to the other device.
+    const netbar = el('div', 'netbar');
+    netbar.hidden = true;
+    const netText = el('span');
+    const leave = el('button', 'ghost', 'Leave');
+    leave.type = 'button';
+    leave.addEventListener('click', () => netApi && netApi.leave());
+    netbar.append(netText, leave);
+    const box = el('div', 'mainbox');
+    const wait = el('div', 'waiting');
+    wait.hidden = true;
+    box.append(netbar, main, wait);
+
     const help = el('dialog', 'help');
     const helpBody = el('div', 'help-body');
     helpBody.innerHTML = '<h2>How to play ' + game.title + '</h2>' + (game.help || '');
@@ -125,7 +160,7 @@
     const cover = el('div', 'handoff');
     cover.hidden = true;
 
-    body.prepend(top, main, help, cover);
+    body.prepend(top, box, help, cover);
 
     // ---------- keyboard state shared by the action games ----------
     const keys = new Set();
@@ -138,7 +173,56 @@
     window.addEventListener('keyup', (e) => keys.delete(e.code));
     window.addEventListener('blur', () => keys.clear());
 
-    function save() { write('duo.v1.prefs.' + id, { mode, opt }); }
+    function save() { write('duo.v1.prefs.' + id, { mode: prefMode, opt }); }
+
+    function paintModes() {
+      Object.entries(modeBtns).forEach(([m, b]) => b.setAttribute('aria-pressed', String(net ? m === 'online' : m === prefMode)));
+    }
+
+    let onlineLoading = null;
+    function loadOnline() {
+      if (netApi) return Promise.resolve(netApi);
+      if (!onlineLoading) {
+        onlineLoading = new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = 'online.js';
+          s.onload = () => {
+            netApi = window.DuoOnline.attach({
+              id, game, main, box, el,
+              begin: () => begin(),
+              names: () => (ctx ? ctx.names : game.players || ['Player 1', 'Player 2']),
+              // text: the line shown above the game; null leaves online play altogether.
+              setNet(next) {
+                const was = net;
+                net = next;
+                netbar.hidden = !net;
+                netText.textContent = net ? net.text || '' : '';
+                main.hidden = !!net && net.role === 'guest';
+                wait.hidden = true;
+                paintModes();
+                if (!net && was) { tally[0] = tally[1] = 0; begin(); }
+                if (net && net.role === 'guest') stopGame();
+              },
+              wait(title, text) {
+                wait.textContent = '';
+                wait.hidden = !title;
+                if (title) wait.append(el('h2', '', title), el('p', '', text || ''));
+              },
+            });
+            resolve(netApi);
+          };
+          s.onerror = () => { onlineLoading = null; s.remove(); reject(new Error('offline')); };
+          document.head.append(s);
+        });
+      }
+      return onlineLoading;
+    }
+
+    function stopGame() {
+      cleanups.forEach((fn) => { try { fn(); } catch { /* already gone */ } });
+      cleanups = [];
+      if (ctx) ctx.alive = false;
+    }
 
     function paintChips() {
       chip.forEach((c, i) => {
@@ -148,22 +232,25 @@
     }
 
     function begin() {
-      cleanups.forEach((fn) => { try { fn(); } catch { /* already gone */ } });
-      cleanups = [];
-      if (ctx) ctx.alive = false;
+      if (net && net.role === 'guest') return; // a guest only watches the host's game
+      stopGame();
       stage.textContent = '';
       banner.hidden = true;
       cover.hidden = true;
       status.textContent = '';
-      Object.entries(modeBtns).forEach(([m, b]) => b.setAttribute('aria-pressed', String(m === mode)));
+      paintModes();
+      // The host of an online game runs an ordinary two-player game; the guest's device is its second seat.
+      const online = !!net && net.role === 'host';
+      const mode = online ? '2p' : prefMode;
       const defaults = game.players || ['Player 1', 'Player 2'];
       const names = mode === 'cpu' ? [game.soloName || 'You', 'Computer'] : defaults.slice();
       const me = { alive: true, over: false };
+      if (online) netApi.view(null);
       ctx = Object.assign(me, {
-        stage, mode, opt: Object.assign({}, opt), names, keys, el,
+        stage, mode, opt: Object.assign({}, opt), names, keys, el, online,
         cpu: mode === 'cpu', // when true, player index 1 is the computer
         isCpu: (i) => mode === 'cpu' && i === 1,
-        coarse: matchMedia('(pointer: coarse)').matches,
+        coarse: matchMedia('(pointer: coarse)').matches || (online && !!net.coarse),
         setTurn(i) { chip.forEach((c, k) => c.c.classList.toggle('turn', k === i)); },
         setScore(i, value) { chip[i].score.textContent = value == null ? '' : String(value); },
         setStatus(text) { status.textContent = text || ''; },
@@ -252,8 +339,10 @@
         },
         // Hides the table and asks for the device to be passed to player i. Resolves on tap.
         // In vs-Computer mode there is nobody to pass to, so it resolves straight away.
+        // Online there is no device to pass: the screen simply becomes player i's until share().
         handoff(i, text) {
           if (mode === 'cpu') return Promise.resolve();
+          if (online) { netApi.view(i, text); return Promise.resolve(); }
           return new Promise((res) => {
             cover.textContent = '';
             const b = el('button', 'primary', "I'm " + names[i] + ' — show me');
@@ -264,6 +353,10 @@
             b.focus();
           });
         },
+        // Hidden-information games call these so online play knows who may look at the screen:
+        // seat(i) = only player i (no effect on one shared device), share() = both again.
+        seat(i, text) { if (online) netApi.view(i, text); },
+        share() { if (online) netApi.view(null); },
         // Finish the game. winner: 0, 1 or null for a draw.
         end({ winner = null, text } = {}) {
           if (me.over || !me.alive) return;
@@ -289,5 +382,8 @@
     }
 
     begin();
+    // An invite link (?room=CODE) joins straight away.
+    const invited = canOnline && new URLSearchParams(location.search).get('room');
+    if (invited) loadOnline().then((api) => api.join(invited), () => { /* stays offline */ });
   };
 })();
