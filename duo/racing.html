@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grand Prix — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+/* Touch pads: one driver gets steering under the left thumb and the brake under the right;
+   two drivers get three smaller pads each so both sets fit across a phone. */
+.racing-touch .padbtn { font-size: 15px; }
+.racing-touch .side { gap: 10px; }
+.racing-two { gap: 8px; }
+.racing-two .side { gap: 5px; }
+.racing-two .padbtn { min-width: 50px; width: 50px; height: 54px; padding: 0; border-radius: 16px; font-size: 12px; }
+.racing-touch .racing-p0 { border-color: var(--p0); }
+.racing-touch .racing-p1 { border-color: var(--p1); }
+@media (min-width: 480px) {
+  .racing-two .side { gap: 8px; }
+  .racing-two .padbtn { min-width: 60px; width: 60px; height: 60px; font-size: 13px; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="racing.js"></script>
+</body>
+</html>

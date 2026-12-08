@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dots &amp; Boxes — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.dots-board { --turn: var(--p0); display: block; width: 100%; background: var(--card); border-radius: 16px; box-shadow: var(--shadow); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.dots-board.t1 { --turn: var(--p1); }
+.dots-hit { fill: transparent; }
+.dots-seg { stroke: var(--line); stroke-width: .9; stroke-linecap: round; pointer-events: none; }
+.dots-line { cursor: pointer; outline: none; }
+.dots-line:focus-visible .dots-seg { stroke: var(--turn); stroke-width: 1.5; }
+@media (hover: hover) {
+  .dots-board:not(.locked) .dots-line:not(.drawn):hover .dots-seg { stroke: color-mix(in srgb, var(--turn) 60%, transparent); stroke-width: 1.5; }
+}
+.dots-board.locked .dots-line, .dots-line.drawn { cursor: default; }
+.dots-line.d0 .dots-seg { stroke: var(--p0); stroke-width: 1.3; }
+.dots-line.d1 .dots-seg { stroke: var(--p1); stroke-width: 1.3; }
+.dots-line.last .dots-seg { stroke-width: 2.1; }
+.dots-dot { fill: var(--ink); pointer-events: none; }
+.dots-box { fill: transparent; pointer-events: none; }
+.dots-box.o0 { fill: color-mix(in srgb, var(--p0) 24%, transparent); }
+.dots-box.o1 { fill: color-mix(in srgb, var(--p1) 24%, transparent); }
+.dots-init { font-family: var(--display); font-weight: 800; font-size: 5px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.dots-init.o0 { fill: var(--p0); }
+.dots-init.o1 { fill: var(--p1); }
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="dots.js"></script>
+</body>
+</html>

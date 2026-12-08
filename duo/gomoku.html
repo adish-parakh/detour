@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Five in a Row — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.gomoku-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(15, minmax(0, 1fr));
+  width: min(100%, 560px);
+  aspect-ratio: 1 / 1;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+  box-shadow: var(--shadow);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The ruled lines sit behind the points; stones go on the crossings. */
+.gomoku-lines { position: absolute; inset: 0; pointer-events: none; }
+.gomoku-lines svg { display: block; width: 100%; height: 100%; }
+.gomoku-lines path { fill: none; stroke: var(--ink); stroke-opacity: .38; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.gomoku-lines circle { fill: var(--ink); fill-opacity: .55; }
+
+.gomoku-cell {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+.gomoku-cell.gomoku-full { cursor: default; }
+.gomoku-cell:focus-visible { outline-offset: -1px; z-index: 2; }
+
+.gomoku-stone, .gomoku-cell::after {
+  position: absolute;
+  inset: 7%;
+  border-radius: 50%;
+}
+.gomoku-stone {
+  background: var(--p0);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .35), inset 0 -2px 0 rgba(0, 0, 0, .16), inset 0 2px 0 rgba(255, 255, 255, .2);
+  animation: gomoku-pop .16s ease-out backwards;
+}
+.gomoku-stone.gomoku-p1 { background: var(--p1); }
+@keyframes gomoku-pop { from { transform: scale(.4); opacity: 0; } }
+
+/* Last move: a light dot in the middle of the stone. */
+.gomoku-last .gomoku-stone::after {
+  content: "";
+  position: absolute;
+  inset: 34%;
+  border-radius: 50%;
+  background: #fff;
+  opacity: .92;
+}
+
+/* Ghost stone: under the pointer with a mouse, or the aimed point on a touch screen. */
+.gomoku-cell:not(.gomoku-full)::after { content: ""; opacity: 0; }
+.gomoku-board[data-turn="0"] .gomoku-cell::after { background: var(--p0); }
+.gomoku-board[data-turn="1"] .gomoku-cell::after { background: var(--p1); }
+@media (hover: hover) {
+  .gomoku-board[data-turn] .gomoku-cell:not(.gomoku-full):hover::after { opacity: .4; }
+}
+.gomoku-board[data-turn] .gomoku-cell.gomoku-ghost { z-index: 1; }
+.gomoku-board[data-turn] .gomoku-cell.gomoku-ghost::after {
+  opacity: .75;
+  /* A wide halo so the aimed point can be seen around a fingertip. */
+  box-shadow: 0 0 0 3px var(--card), 0 0 0 6px var(--ink), 0 0 0 16px color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+.gomoku-over .gomoku-stone { opacity: .45; }
+.gomoku-over .gomoku-win .gomoku-stone { opacity: 1; box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
+
+.gomoku-confirm { min-width: 180px; min-height: 44px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gomoku-stone { animation: none; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="gomoku.js"></script>
+</body>
+</html>

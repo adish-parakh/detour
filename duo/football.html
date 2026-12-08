@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Football — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+/* Two sticks and two kick buttons have to fit side by side on a 360px phone. */
+.football-bar { touch-action: none; user-select: none; -webkit-user-select: none; }
+.football-bar .padbtn { font-size: 14px; }
+@media (max-width: 420px) {
+  .football-bar { gap: 8px; }
+  .football-bar .side { gap: 6px; }
+  .football-bar .stick { width: 86px; height: 86px; }
+  .football-bar .padbtn { min-width: 58px; height: 58px; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="football.js"></script>
+</body>
+</html>

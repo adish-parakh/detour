@@ -35,7 +35,8 @@ body {
 
 :focus-visible { outline: 3px solid var(--accent, var(--ink)); outline-offset: 3px; }
 
-.top, .shelf, .foot { max-width: 1160px; margin: 0 auto; padding-left: 20px; padding-right: 20px; }
+main { display: block; }
+.top, .shelf, .foot, .aisle { max-width: 1160px; margin: 0 auto; padding-left: 20px; padding-right: 20px; }
 
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 28px; padding-bottom: 22px; }
 .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
@@ -58,6 +59,10 @@ body {
 .install:hover { filter: brightness(1.2); }
 
 .shelf { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; padding-bottom: 20px; }
+
+.aisle { margin: 6px auto 12px; font-family: var(--display); font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
+.aisle small { display: inline-block; margin-left: 6px; font-family: var(--sans); font-size: 13.5px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+.shelf + .aisle { margin-top: 18px; }
 
 .game {
   display: flex;
@@ -97,6 +102,11 @@ body {
 }
 .go svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
+/* Head-to-head games share one accent; their art carries its own colours. */
+.duo { --accent: #3157d5; --sea: #e6e9f2; }
+.duo-shelf { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.duo h2 { font-size: 22px; }
+
 /* Each card borrows its game's own colours. */
 .overland { --accent: #1f8a70; --sea: #dbe7e3; --land: #efe6cf; --c1: #1e2a3a; --c2: #1f8a70; --c3: #6d2f5f; }
 .byway { --accent: #1d6a49; --sea: #f4f1e8; --t0: #7b848b; --t1: #3b7db4; --t2: #24956c; --t3: #d48526; --t4: #bd3577; }
@@ -107,6 +117,7 @@ body {
   .overland { --accent: #2db491; --on-accent: #0f141b; --sea: #0e1319; --land: #1c2530; --c1: #ece5d3; --c2: #2db491; --c3: #c986b9; }
   .byway { --accent: #58c999; --on-accent: #0f141b; --sea: #0f1411; --t0: #8f979e; --t1: #5aa0d8; --t2: #3fbf90; --t3: #eaa145; --t4: #e35c9f; }
   .tumbler { --accent: #7d95ff; --on-accent: #0f141b; --sea: #0e1326; --set: #5877ff; --out: #1d2441; --outfg: #7882a8; --loose: #ff8a70; --loosebg: #3a1e24; }
+  .duo { --accent: #7d95ff; --on-accent: #0f141b; --sea: #131a2a; }
   .phrasebook { --accent: #e0775a; --on-accent: #1a1410; --sea: #14110e; --paper: #231f1a; --word: #ece4d4; --faint: #9a917f; --rule: #3a3229; }
 }
 
@@ -118,7 +129,7 @@ body {
   .logo { width: 46px; height: 46px; }
   .brand h1 { font-size: 27px; }
   .brand p { font-size: 14.5px; }
-  .top, .shelf, .foot { padding-left: 16px; padding-right: 16px; }
+  .top, .shelf, .foot, .aisle { padding-left: 16px; padding-right: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

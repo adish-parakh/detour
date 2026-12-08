@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rally — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+/* Landscape court: full width, but shrink rather than run off a short (phone held sideways) screen. */
+.rally-court {
+  width: min(100%, calc(80vh * 800 / 480));
+  width: min(100%, calc(80dvh * 800 / 480));
+  border: 1px solid var(--line);
+  cursor: ns-resize;
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="rally.js"></script>
+</body>
+</html>

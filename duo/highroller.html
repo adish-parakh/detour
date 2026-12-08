@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>High Roller — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+:root { --highroller-win: #1f9d63; --highroller-lose: #d24545; }
+
+.highroller-info, .highroller-panel, .highroller-stake, .highroller-hist { width: 100%; max-width: 560px; }
+.highroller-info { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.highroller-rota { display: flex; gap: 4px; flex-wrap: wrap; font-size: 12px; font-weight: 700; color: var(--muted); }
+.highroller-rota span { padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); }
+.highroller-rota .on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+.highroller-panel {
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px; box-shadow: var(--shadow);
+}
+.highroller-panel .board-canvas { box-shadow: none; border-radius: 10px; }
+.highroller-panel[data-game="plinko"] .board-canvas { max-width: 480px; }
+.highroller-row { display: flex; align-items: center; justify-content: center; gap: 10px 14px; flex-wrap: wrap; width: 100%; }
+.highroller-hint { font-size: 14px; font-weight: 600; color: var(--muted); text-align: center; }
+.highroller-big { font-family: var(--display); font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.highroller-big.win, .highroller-mark.win { color: var(--highroller-win); }
+.highroller-big.lose { color: var(--highroller-lose); }
+.highroller-panel .primary, .highroller-panel .ghost, .highroller-stake .primary, .highroller-stake .ghost { min-height: 42px; }
+.highroller-panel .seg button { min-height: 40px; }
+
+/* mines */
+.highroller-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; width: 100%; max-width: 330px; }
+.highroller-tile {
+  position: relative; aspect-ratio: 1; min-width: 40px; border-radius: 12px; padding: 0;
+  border: 2px solid var(--line); background: var(--bg);
+}
+.highroller-tile:not(:disabled):hover { border-color: var(--accent); }
+.highroller-tile:disabled { opacity: 1; }
+.highroller-tile::after { content: ""; position: absolute; inset: 0; margin: auto; }
+.highroller-tile.gem { border-color: var(--highroller-win); background: color-mix(in srgb, var(--highroller-win) 16%, var(--card)); }
+.highroller-tile.gem::after { width: 36%; height: 36%; background: var(--highroller-win); transform: rotate(45deg); border-radius: 3px; }
+.highroller-tile.mine { border-color: var(--highroller-lose); background: color-mix(in srgb, var(--highroller-lose) 22%, var(--card)); }
+.highroller-tile.mine::after { width: 44%; height: 44%; background: var(--ink); border-radius: 50%; box-shadow: 0 0 0 4px color-mix(in srgb, var(--highroller-lose) 55%, transparent); }
+.highroller-tile.ghost { opacity: .45; }
+
+/* crash */
+.highroller-auto { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.highroller-auto input { width: 78px; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 4px 8px; text-align: right; }
+.highroller-cash { min-width: 150px; font-variant-numeric: tabular-nums; }
+
+/* dice */
+.highroller-roll { font-size: 52px; }
+.highroller-track { position: relative; width: 100%; height: 16px; border-radius: 999px; background: color-mix(in srgb, var(--highroller-lose) 40%, var(--bg)); }
+.highroller-track .zone { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px 0 0 999px; background: var(--highroller-win); }
+.highroller-track .mark { position: absolute; top: -7px; width: 6px; height: 30px; margin-left: -3px; border-radius: 3px; background: var(--ink); box-shadow: 0 0 0 2px var(--card); }
+.highroller-slider { flex: 1 1 160px; min-width: 0; height: 40px; accent-color: var(--accent); }
+
+/* blackjack */
+.highroller-felt { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px; border-radius: 14px; background: var(--felt); color: #fff; }
+.highroller-tag { font-size: 13px; font-weight: 700; letter-spacing: .02em; }
+.highroller-hand { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; min-height: 68px; }
+.highroller-pc {
+  position: relative; width: 48px; height: 68px; border-radius: 7px; background: #fffdf8; color: #18202b;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, .3); display: grid; place-items: center;
+}
+.highroller-pc b { position: absolute; top: 3px; left: 5px; font-size: 15px; line-height: 1; }
+.highroller-pc span { font-size: 26px; line-height: 1; margin-top: 10px; }
+.highroller-pc.red { color: #c8323c; }
+.highroller-pc.back { background: repeating-linear-gradient(45deg, #24344d 0 6px, #31466a 6px 12px); border: 3px solid #fffdf8; }
+.highroller-moves button { min-width: 84px; }
+
+/* stake bar */
+.highroller-stake { display: flex; flex-direction: column; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 10px 14px; }
+.highroller-stake .highroller-row { justify-content: space-between; }
+.highroller-label { font-size: 14px; font-weight: 700; color: var(--muted); }
+.highroller-stakeval { font-family: var(--display); font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 3ch; }
+.highroller-quick { display: flex; gap: 5px; margin-left: auto; }
+.highroller-quick .ghost { min-width: 44px; padding: 6px 9px; }
+.highroller-go { min-width: 120px; }
+
+/* history */
+.highroller-hist { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.highroller-histrow { display: flex; align-items: baseline; gap: 7px; }
+.highroller-histrow .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--p0); }
+.highroller-histrow.p1 .dot { background: var(--p1); }
+.highroller-histrow .who { flex: none; font-weight: 700; min-width: 4.5em; }
+.highroller-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.highroller-pills .none { color: var(--muted); }
+.highroller-pills .pill { padding: 0 6px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid var(--line); color: var(--muted); }
+.highroller-pills .up { color: var(--highroller-win); border-color: color-mix(in srgb, var(--highroller-win) 45%, transparent); }
+.highroller-pills .down { color: var(--highroller-lose); border-color: color-mix(in srgb, var(--highroller-lose) 45%, transparent); }
+
+@media (max-width: 420px) {
+  .highroller-panel { padding: 10px; }
+  .highroller-quick .ghost { min-width: 40px; padding: 6px 6px; font-size: 13px; }
+  .highroller-roll { font-size: 44px; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="highroller.js"></script>
+</body>
+</html>

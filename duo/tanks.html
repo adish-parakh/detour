@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tank Duel — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.tanks-canvas { border-radius: 10px; }
+/* Colour each player's controls so it is obvious whose side is whose. */
+.tanks-bar .tanks-p0 .stick, .tanks-bar .tanks-p0 .padbtn { border-color: var(--p0); }
+.tanks-bar .tanks-p1 .stick, .tanks-bar .tanks-p1 .padbtn { border-color: var(--p1); }
+.tanks-bar .padbtn:active { border-color: var(--accent); }
+/* Two sticks and two fire buttons have to fit side by side on a 360px phone. */
+@media (max-width: 420px) {
+  .tanks-bar, .tanks-bar .side { gap: 8px; }
+  .tanks-bar .stick { width: 84px; height: 84px; }
+  .tanks-bar .padbtn { min-width: 56px; height: 56px; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="tanks.js"></script>
+</body>
+</html>

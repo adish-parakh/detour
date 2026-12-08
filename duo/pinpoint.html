@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pinpoint — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+:root {
+  --pinpoint-sea: #c6dbe6;
+  --pinpoint-land: var(--card);
+  --pinpoint-border: color-mix(in srgb, var(--line) 55%, var(--muted));
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --pinpoint-sea: #0a1019;
+    --pinpoint-land: color-mix(in srgb, var(--card) 84%, var(--ink));
+    --pinpoint-border: color-mix(in srgb, var(--line) 70%, var(--bg));
+  }
+}
+
+.pinpoint-prompt { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.pinpoint-round { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.pinpoint-q { font-family: var(--display); font-size: 24px; font-weight: 800; line-height: 1.2; letter-spacing: -.01em; text-wrap: balance; }
+
+.pinpoint-map {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--pinpoint-sea);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.pinpoint-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+}
+.pinpoint-svg:focus-visible { outline-offset: -3px; }
+.pinpoint-sea { fill: var(--pinpoint-sea); }
+.pinpoint-land { fill: var(--pinpoint-land); stroke: var(--pinpoint-border); stroke-width: .9; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.pinpoint-borders { fill: none; stroke: var(--pinpoint-border); stroke-width: .7; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+
+.pinpoint-arc { fill: none; stroke: var(--p0); stroke-width: 2; stroke-dasharray: 5 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.pinpoint-arc.p1 { stroke: var(--p1); }
+
+.pinpoint-pin, .pinpoint-target { pointer-events: none; }
+.pinpoint-pin path { fill: var(--p0); stroke: var(--card); stroke-width: 1.5; }
+.pinpoint-pin.p1 path { fill: var(--p1); }
+.pinpoint-pin circle { fill: var(--card); }
+.pinpoint-pin text {
+  font: 700 12px var(--sans);
+  fill: var(--ink);
+  stroke: var(--card);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.pinpoint-target .ring { fill: color-mix(in srgb, var(--accent) 25%, transparent); stroke: var(--accent); stroke-width: 2.5; }
+.pinpoint-target .dot { fill: var(--accent); stroke: var(--card); stroke-width: 1.5; }
+
+.pinpoint-ctl { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.pinpoint-ctl button {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: var(--shadow);
+}
+.pinpoint-ctl button:hover { border-color: var(--accent); }
+
+.pinpoint-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px;
+  text-align: center;
+  background: var(--pinpoint-sea);
+  font-weight: 600;
+}
+.pinpoint-loading p { margin: 0; max-width: 30ch; }
+
+.pinpoint-panel { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.pinpoint-hint { margin: 0; color: var(--muted); font-size: 14px; text-align: center; }
+.pinpoint-go { min-width: 160px; min-height: 44px; font-size: 17px; }
+
+.pinpoint-results { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 6px; }
+.pinpoint-where { margin: 0 0 2px; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; }
+.pinpoint-key { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+.pinpoint-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pinpoint-row .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--p0); }
+.pinpoint-row.p1 .dot { background: var(--p1); }
+.pinpoint-row .who { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pinpoint-row .far { margin-left: auto; color: var(--muted); white-space: nowrap; }
+.pinpoint-row .pts { min-width: 64px; text-align: right; font-family: var(--display); font-weight: 800; white-space: nowrap; }
+
+@media (max-width: 520px) {
+  /* A taller box on phones so there is room to aim; the map opens zoomed to fill it. */
+  .pinpoint-map { aspect-ratio: 1 / 1; }
+  .pinpoint-q { font-size: 21px; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="pinpoint.js"></script>
+</body>
+</html>

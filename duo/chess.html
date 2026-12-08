@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chess — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+/* The board and pieces keep the same wood colours in both themes, so the pieces always read as white and black. */
+.chess-wrap { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 8px; }
+.chess-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.chess-sq {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #ecdcbd;
+  font-size: min(8.6vw, 50px);
+  line-height: 1;
+  overflow: hidden;
+}
+.chess-sq.dark { background: #b0855c; }
+.chess-sq > * { grid-area: 1 / 1; }
+.chess-sq:focus-visible { outline: 3px solid #1b6fe0; outline-offset: -3px; z-index: 2; }
+.chess-sq.last { background: #e6d36c; }
+.chess-sq.last.dark { background: #c9ac45; }
+.chess-sq.sel { background: #8fc97a; }
+.chess-sq.sel.dark { background: #6fae5c; }
+.chess-sq.check { background: radial-gradient(circle, #ff5a4d 0%, #e23a2e 45%, transparent 78%), #ecdcbd; }
+.chess-sq.check.dark { background: radial-gradient(circle, #ff5a4d 0%, #e23a2e 45%, transparent 78%), #b0855c; }
+/* Legal targets: a dot on empty squares, a ring around something that can be taken. */
+.chess-sq.target::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 30%;
+  height: 30%;
+  border-radius: 50%;
+  background: rgba(24, 32, 43, .34);
+  pointer-events: none;
+}
+.chess-sq.target.cap::after { width: 90%; height: 90%; background: none; border: 4px solid rgba(24, 32, 43, .4); }
+.chess-sq.target { cursor: pointer; }
+
+.chess-pc {
+  position: relative;
+  z-index: 1;
+  font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "Noto Sans Symbols2", "DejaVu Sans", "Arial Unicode MS", sans-serif;
+  font-weight: 400;
+  line-height: 1;
+  pointer-events: none;
+}
+.chess-pc.w {
+  color: #fffdf6;
+  text-shadow: 1px 0 #1b1f27, -1px 0 #1b1f27, 0 1px #1b1f27, 0 -1px #1b1f27,
+    1px 1px #1b1f27, -1px 1px #1b1f27, 1px -1px #1b1f27, -1px -1px #1b1f27, 0 2px 2px rgba(0, 0, 0, .35);
+}
+.chess-pc.b {
+  color: #1b1f27;
+  text-shadow: 1px 0 rgba(255, 250, 235, .8), -1px 0 rgba(255, 250, 235, .8), 0 1px rgba(255, 250, 235, .8), 0 -1px rgba(255, 250, 235, .8);
+}
+.chess-coord { position: absolute; font: 700 10px/1 var(--sans); color: #6d5234; opacity: .85; pointer-events: none; }
+.chess-sq.dark .chess-coord { color: #f3e6cd; }
+.chess-coord.rank { top: 3px; left: 3px; }
+.chess-coord.file { bottom: 2px; right: 3px; }
+
+.chess-tray {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 30px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #cdb88f;
+  font-size: 21px;
+  line-height: 1;
+}
+.chess-tray .chess-pc { margin-right: -3px; }
+.chess-bar { display: flex; justify-content: center; gap: 8px; }
+.chess-bar .ghost { min-width: 88px; min-height: 40px; }
+
+.chess-promo {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: rgba(15, 20, 27, .5);
+}
+.chess-promo-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 92%;
+  padding: 12px;
+  border-radius: 16px;
+  background: #ecdcbd;
+  box-shadow: var(--shadow);
+}
+.chess-promo-title { flex-basis: 100%; text-align: center; font-weight: 700; color: #3b2c1b; }
+.chess-promo-btn {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border: 2px solid #8a6a47;
+  border-radius: 12px;
+  background: #b0855c;
+  font-size: 40px;
+  line-height: 1;
+}
+.chess-promo-btn:hover, .chess-promo-btn:focus-visible { background: #8fc97a; }
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="chess.js"></script>
+</body>
+</html>

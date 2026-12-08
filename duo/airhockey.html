@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Air Hockey — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+/* Portrait table: as wide as the page allows, but never taller than about 78% of the screen. */
+.airhockey-table {
+  width: min(100%, calc(78vh * 480 / 760));
+  width: min(100%, calc(78dvh * 480 / 760));
+  border-radius: 14px;
+  cursor: grab;
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="airhockey.js"></script>
+</body>
+</html>

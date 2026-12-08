@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mancala — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.mc-board {
+  display: grid; gap: 6px; width: 100%; max-width: 640px; padding: 10px; border-radius: 24px;
+  background: linear-gradient(160deg, #c48f58, #8f5c30);
+  box-shadow: var(--shadow), inset 0 2px 0 rgba(255, 255, 255, .28), inset 0 -3px 0 rgba(0, 0, 0, .25);
+  grid-template-columns: 1.2fr repeat(6, 1fr) 1.2fr;
+  grid-template-areas: "s1 a12 a11 a10 a9 a8 a7 s0" "s1 a0 a1 a2 a3 a4 a5 s0";
+  user-select: none; -webkit-user-select: none;
+}
+.mc-pit, .mc-store {
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 3px;
+  min-width: 0; min-height: 78px; padding: 6px 3px; border: 0; border-radius: 18px;
+  background: radial-gradient(ellipse at 50% 30%, #6e4422, #472810);
+  box-shadow: inset 0 3px 7px rgba(0, 0, 0, .55);
+  color: #f8ead2;
+}
+.mc-pit.p0 { border-bottom: 4px solid var(--p0); }
+.mc-pit.p1 { border-top: 4px solid var(--p1); flex-direction: column-reverse; }
+.mc-store.p0 { border: 3px solid var(--p0); }
+.mc-store.p1 { border: 3px solid var(--p1); }
+.mc-pit:disabled { opacity: 1; }
+.mc-pit.can { cursor: pointer; outline: 2px solid #ffe7a8; outline-offset: -1px; }
+.mc-pit.can:hover { filter: brightness(1.2); }
+.mc-hot { box-shadow: inset 0 3px 7px rgba(0, 0, 0, .55), 0 0 0 3px #ffd766; }
+.mc-seeds { flex: 1; display: flex; flex-wrap: wrap; gap: 2px; align-content: center; justify-content: center; max-width: 100%; }
+.mc-seeds i { width: 7px; height: 7px; border-radius: 50%; background: #efe0bd; box-shadow: inset -1px -1px 0 rgba(0, 0, 0, .28); }
+.mc-seeds i:nth-child(3n) { background: #a7cbdc; }
+.mc-seeds i:nth-child(4n+1) { background: #e9ab5e; }
+.mc-n { font-family: var(--display); font-weight: 800; font-size: 15px; line-height: 1; font-variant-numeric: tabular-nums; }
+.mc-store .mc-n { font-size: 20px; }
+@media (max-width: 520px) {
+  .mc-board {
+    gap: 5px; padding: 8px; border-radius: 20px;
+    grid-template-columns: repeat(6, 1fr);
+    grid-template-areas: "s1 s1 s1 s1 s1 s1" "a12 a11 a10 a9 a8 a7" "a0 a1 a2 a3 a4 a5" "s0 s0 s0 s0 s0 s0";
+  }
+  .mc-pit { min-height: 72px; border-radius: 14px; }
+  .mc-store { flex-direction: row; min-height: 46px; padding: 6px 12px; gap: 10px; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="mancala.js"></script>
+</body>
+</html>

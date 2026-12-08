@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pairs — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.pairs-grid { display: grid; gap: 6px; width: 100%; user-select: none; -webkit-user-select: none; }
+.pairs-card { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; background: none; perspective: 600px; touch-action: manipulation; }
+.pairs-card:disabled { opacity: 1; }
+.pairs-in { position: relative; display: block; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .35s ease; }
+.pairs-card.up .pairs-in { transform: rotateY(180deg); }
+.pairs-back, .pairs-face { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 12px; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.pairs-back {
+  border: 2px solid color-mix(in srgb, var(--accent) 70%, var(--ink));
+  background: repeating-linear-gradient(45deg, transparent 0 7px, rgba(255, 255, 255, .16) 7px 14px), var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .2);
+}
+.pairs-face { transform: rotateY(180deg); background: #fffdf8; border: 2px solid var(--line); }
+.pairs-face svg { width: 70%; height: 70%; }
+.pairs-card.m0 .pairs-face { border-color: var(--p0); box-shadow: inset 0 0 0 2px var(--p0); background: color-mix(in srgb, var(--p0) 12%, #fffdf8); }
+.pairs-card.m1 .pairs-face { border-color: var(--p1); box-shadow: inset 0 0 0 2px var(--p1); background: color-mix(in srgb, var(--p1) 12%, #fffdf8); }
+@media (prefers-reduced-motion: reduce) {
+  /* No turning cards: just swap which side is shown. */
+  .pairs-in { transition: none; transform: none !important; }
+  .pairs-face { transform: none; display: none; }
+  .pairs-card.up .pairs-face { display: grid; }
+  .pairs-card.up .pairs-back { display: none; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="pairs.js"></script>
+</body>
+</html>

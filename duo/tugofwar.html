@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tug of War — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.tug-pads { display: flex; gap: 12px; width: 100%; }
+.tug-pad {
+  --c: var(--p0);
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 136px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 2px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tug-pad.p1 { --c: var(--p1); }
+.tug-pad:disabled { opacity: 1; } /* the computer's pad still shows its pulse */
+.tug-target, .tug-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 104px;
+  height: 104px;
+  margin: -52px 0 0 -52px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.tug-target { border: 3px dashed var(--c); opacity: .75; }
+.tug-ring { background: var(--c); opacity: .3; }
+.tug-pad.peak .tug-ring { opacity: .8; }
+.tug-pad.peak .tug-target { border-style: solid; opacity: 1; }
+.tug-label { position: relative; font-family: var(--display); font-weight: 800; font-size: 18px; pointer-events: none; }
+.tug-pad[data-fb="heave"] { border-color: var(--c); background: color-mix(in srgb, var(--c) 28%, var(--card)); }
+.tug-pad[data-fb="pull"] { border-color: var(--c); }
+.tug-pad[data-fb="slip"] { border-color: var(--muted); }
+.tug-pad[data-fb="slip"] .tug-label { color: var(--muted); }
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="tugofwar.js"></script>
+</body>
+</html>

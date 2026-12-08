@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Four in a Row — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.fourinarow-board {
+  --board: #33415a;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  width: min(100%, 460px);
+  padding: 8px;
+  border-radius: 18px;
+  background: var(--board);
+  box-shadow: var(--shadow);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+@media (prefers-color-scheme: dark) { .fourinarow-board { --board: #2b3950; } }
+
+/* A column is one button; it clips the disc so it appears to drop in from the top. */
+.fourinarow-col {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.fourinarow-col:focus-visible { outline-offset: -3px; }
+.fourinarow-col[aria-disabled="true"] { cursor: default; }
+
+.fourinarow-cell { position: relative; aspect-ratio: 1 / 1; }
+/* The board face: a sheet with a round hole, drawn over the disc. */
+.fourinarow-cell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(circle closest-side, transparent 77%, var(--board) 80%);
+}
+.fourinarow-disc, .fourinarow-next::after {
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+}
+.fourinarow-disc {
+  background: var(--p0);
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .16), inset 0 3px 0 rgba(255, 255, 255, .18);
+  animation: fourinarow-fall .3s cubic-bezier(.45, 0, .9, .55) backwards;
+}
+.fourinarow-disc.p1 { background: var(--p1); }
+@keyframes fourinarow-fall {
+  from { transform: translateY(calc(var(--fall, 1) * -119%)); }
+  to { transform: none; }
+}
+
+/* Preview disc in the landing space of the column being pointed at. */
+.fourinarow-next::after { content: ""; opacity: 0; }
+.fourinarow-board[data-turn="0"] .fourinarow-next::after { background: var(--p0); }
+.fourinarow-board[data-turn="1"] .fourinarow-next::after { background: var(--p1); }
+.fourinarow-board[data-turn] .fourinarow-col:focus-visible .fourinarow-next::after { opacity: .4; }
+@media (hover: hover) {
+  .fourinarow-board[data-turn] .fourinarow-col:hover .fourinarow-next::after { opacity: .4; }
+}
+
+.fourinarow-over .fourinarow-disc { opacity: .4; }
+.fourinarow-over .fourinarow-win .fourinarow-disc { opacity: 1; }
+.fourinarow-win::after {
+  content: "";
+  position: absolute;
+  inset: 27%;
+  z-index: 2;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  animation: fourinarow-pulse 1s ease-in-out infinite alternate;
+}
+@keyframes fourinarow-pulse { from { transform: scale(.8); opacity: .65; } to { transform: scale(1.1); opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fourinarow-disc, .fourinarow-win::after { animation: none; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="fourinarow.js"></script>
+</body>
+</html>

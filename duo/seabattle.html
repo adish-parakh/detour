@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sea Battle — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.sb-place, .sb-battle { --sea: #cfe2ec; --sea-line: #b3cfdd; --hit: #e2572b; width: 100%; max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+@media (prefers-color-scheme: dark) { .sb-place, .sb-battle { --sea: #1c3144; --sea-line: #27435b; --hit: #ff7a4d; } }
+.sb-grid { --me: var(--p0); display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; width: 100%; padding: 5px; border-radius: 14px; background: var(--sea-line); box-shadow: var(--shadow); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.sb-grid.sb-own1 { --me: var(--p1); }
+.sb-cell { position: relative; display: block; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: 4px; background: var(--sea); }
+button.sb-cell:disabled { opacity: 1; }
+button.sb-cell:not(:disabled) { cursor: pointer; }
+@media (hover: hover) { .sb-foe button.sb-cell:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 45%, var(--sea)); } }
+.sb-cell.ship { background: var(--me); }
+.sb-cell.ghost { background: color-mix(in srgb, var(--me) 45%, var(--sea)); }
+.sb-cell.ghost.bad { background: color-mix(in srgb, var(--hit) 45%, var(--sea)); }
+.sb-cell.miss::after, .sb-cell.hit::after, .sb-cell.sunk::after { content: ""; position: absolute; inset: 34%; border-radius: 50%; background: var(--card); opacity: .9; }
+.sb-cell.hit::after { inset: 20%; background: var(--hit); opacity: 1; }
+.sb-cell.sunk { background: var(--ink); }
+.sb-cell.sunk::after { inset: 26%; background: var(--hit); opacity: 1; }
+.sb-cap { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.sb-side { display: flex; align-items: flex-start; justify-content: center; gap: 16px; width: 100%; }
+.sb-side > div { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.sb-mini { width: 150px; gap: 1px; padding: 3px; border-radius: 8px; box-shadow: none; }
+.sb-mini .sb-cell { border-radius: 2px; }
+.sb-tray { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.sb-legend { display: flex; flex-direction: column; gap: 5px; }
+.sb-ship { display: inline-flex; gap: 2px; padding: 6px; min-height: 40px; align-items: center; border: 2px solid var(--line); border-radius: 10px; background: var(--card); }
+.sb-ship i { width: 12px; height: 12px; border-radius: 3px; background: var(--ink); }
+.sb-ship.placed { opacity: .45; }
+.sb-ship.cur { border-color: var(--accent); opacity: 1; }
+.sb-legend .sb-ship { padding: 0; min-height: 0; border: 0; background: none; }
+.sb-legend .sb-ship i { width: 10px; height: 10px; }
+.sb-legend .sb-ship.gone i { background: var(--hit); opacity: .55; }
+.sb-ctl { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+.sb-ctl .ghost { min-height: 40px; }
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="seabattle.js"></script>
+</body>
+</html>

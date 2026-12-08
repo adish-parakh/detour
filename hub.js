@@ -40,6 +40,15 @@
     const midGame = tGame && Array.isArray(tGame.guesses) && tGame.guesses.length && !tGame.counted;
     if (midGame) set('st-tumbler', `Lock in progress · ${plural(tGame.guesses.length, 'guess', 'guesses')} in`);
     else if (tStats && tStats.played) set('st-tumbler', `${tStats.played} played · ${Math.round(100 * tStats.won / tStats.played)}% unlocked`);
+
+    // Head-to-head games share one stats record, keyed by game id.
+    const duo = read('duo.v1.stats') || {};
+    Object.keys(duo).forEach((id) => {
+      const node = document.getElementById('st-' + id);
+      const s = duo[id];
+      if (!node || !s || !s.played) return;
+      node.textContent = plural(s.played, 'game', 'games') + ' played' + (s.won ? ` · ${plural(s.won, 'win', 'wins')} vs computer` : '');
+    });
   }
 
   paint();

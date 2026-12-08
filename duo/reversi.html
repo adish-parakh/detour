@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reversi — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.reversi-board {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
+  width: min(100%, 480px);
+  padding: 6px;
+  border-radius: 16px;
+  background: #0d3b2c;
+  box-shadow: var(--shadow);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.reversi-cell {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--felt);
+  cursor: default;
+}
+.reversi-cell:focus-visible { outline: 3px solid #fff; outline-offset: -3px; z-index: 1; }
+.reversi-cell.reversi-hint { cursor: pointer; }
+/* Faint dot on every square the player to move may use. */
+.reversi-hint::after {
+  content: "";
+  position: absolute;
+  inset: 38%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .34);
+}
+@media (hover: hover) { .reversi-hint:hover::after { inset: 30%; background: rgba(255, 255, 255, .55); } }
+
+.reversi-disc {
+  position: absolute;
+  inset: 9%;
+  border-radius: 50%;
+  background: var(--p0);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, .4), inset 0 0 0 2px rgba(255, 255, 255, .3), inset 0 -3px 0 rgba(0, 0, 0, .15);
+}
+.reversi-disc.reversi-p1 { background: var(--p1); }
+.reversi-last .reversi-disc::after {
+  content: "";
+  position: absolute;
+  inset: 40%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .9);
+}
+
+.reversi-pop { animation: reversi-pop .22s ease-out backwards; }
+@keyframes reversi-pop { from { transform: scale(.3); opacity: 0; } }
+
+/* A flip squeezes the disc edge-on, swaps the colour, then opens it again. */
+.reversi-flip.reversi-p0 { animation: reversi-to0 .42s ease-in-out backwards; }
+.reversi-flip.reversi-p1 { animation: reversi-to1 .42s ease-in-out backwards; }
+@keyframes reversi-to0 {
+  0% { transform: scaleX(1); background: var(--p1); }
+  49% { background: var(--p1); }
+  50% { transform: scaleX(.06); background: var(--p0); }
+  100% { transform: scaleX(1); background: var(--p0); }
+}
+@keyframes reversi-to1 {
+  0% { transform: scaleX(1); background: var(--p0); }
+  49% { background: var(--p0); }
+  50% { transform: scaleX(.06); background: var(--p1); }
+  100% { transform: scaleX(1); background: var(--p1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reversi-pop, .reversi-flip.reversi-p0, .reversi-flip.reversi-p1 { animation: none; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="reversi.js"></script>
+</body>
+</html>

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Light Trails — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.trails-canvas { border-radius: 10px; background: #0a0f1c; }
+/* Four-way pad: a 3x3 grid with the arrows on the cross. */
+.trails-dpad {
+  display: grid;
+  grid-template: repeat(3, 48px) / repeat(3, 48px);
+  gap: 3px;
+  touch-action: none;
+}
+.trails-dpad .padbtn {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 13px;
+}
+.trails-dpad.trails-p0 .padbtn { border-color: var(--p0); color: var(--p0); }
+.trails-dpad.trails-p1 .padbtn { border-color: var(--p1); color: var(--p1); }
+.trails-dpad .padbtn:active { color: var(--on-accent); border-color: var(--accent); }
+.trails-dpad svg { width: 22px; height: 22px; pointer-events: none; }
+.trails-right { grid-area: 2 / 3; }
+.trails-down { grid-area: 3 / 2; }
+.trails-down svg { transform: rotate(90deg); }
+.trails-left { grid-area: 2 / 1; }
+.trails-left svg { transform: rotate(180deg); }
+.trails-up { grid-area: 1 / 2; }
+.trails-up svg { transform: rotate(270deg); }
+/* Against the computer there is one pad; keep it in the middle. */
+.trails-bar .side:empty { display: none; }
+.trails-bar:has(.side:empty) { justify-content: center; }
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="trails.js"></script>
+</body>
+</html>

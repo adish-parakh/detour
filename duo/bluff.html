@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bluff — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+/* Card faces keep a light paper colour in both themes so red and black stay readable. */
+:root { --bluff-face: #fbf8ef; --bluff-black: #1b222c; --bluff-red: #c4283a; --bluff-edge: #b9b2a0; }
+@media (prefers-color-scheme: dark) {
+  :root { --bluff-face: #ebe6d8; --bluff-edge: #8b8676; }
+}
+
+.bluff-table {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--felt);
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+.bluff-opp { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; font-weight: 700; }
+.bluff-opp > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bluff-fan { flex: none; display: flex; padding-left: 15px; }
+.bluff-back {
+  flex: none;
+  width: 24px;
+  height: 34px;
+  margin-left: -15px;
+  border-radius: 4px;
+  border: 1.5px solid #f4efe2;
+  background: repeating-linear-gradient(45deg, #2c3e63 0 4px, #3d548c 4px 8px);
+  box-shadow: -1px 0 2px rgba(0, 0, 0, .3);
+}
+.bluff-mid { display: flex; align-items: center; gap: 14px; }
+.bluff-pile { position: relative; flex: none; width: 72px; height: 82px; border-radius: 9px; outline: 2px dashed rgba(255, 255, 255, .35); outline-offset: -2px; }
+.bluff-pile .bluff-back {
+  position: absolute;
+  left: calc(8px + var(--i) * 3px);
+  top: calc(12px - var(--i) * 2px);
+  width: 46px;
+  height: 64px;
+  margin: 0;
+  border-radius: 6px;
+}
+.bluff-pile b {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  min-width: 28px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fff;
+  color: #18202b;
+  text-align: center;
+  font-size: 14px;
+}
+.bluff-info { display: grid; gap: 1px; min-width: 0; }
+.bluff-info strong { font-family: var(--display); font-size: 19px; line-height: 1.25; }
+.bluff-table .k { font-size: 13px; opacity: .85; }
+.bluff-reveal { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .25); }
+.bluff-shown { display: flex; gap: 4px; }
+
+.bluff-log { width: 100%; min-height: 4.6em; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.bluff-log li:first-child { color: var(--ink); font-weight: 600; }
+
+.bluff-actions { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; min-height: 44px; }
+.bluff-actions button { min-height: 44px; padding-left: 20px; padding-right: 20px; font-size: 16px; }
+.bluff-handlabel { align-self: flex-start; margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+
+/* The hand is a wrapping fan: cards overlap sideways and each row tucks under the next. */
+.bluff-hand { --over: 6px; display: flex; flex-wrap: wrap; justify-content: center; width: 100%; padding: 34px 0 4px max(0px, var(--over)); }
+.bluff-hand.few { --over: -5px; }
+.bluff-hand.many { --over: 12px; }
+.bluff-hand.lots { --over: 16px; }
+.bluff-card {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 66px;
+  padding: 0;
+  border: 1px solid var(--bluff-edge);
+  border-radius: 7px;
+  background: var(--bluff-face);
+  color: var(--bluff-black);
+  font-family: var(--display);
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: -1px 0 2px rgba(0, 0, 0, .2);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bluff-card.red { color: var(--bluff-red); }
+.bluff-card .r { position: absolute; left: 4px; top: 4px; font-size: 16px; letter-spacing: -.04em; }
+.bluff-card .s { position: absolute; left: 4px; top: 22px; font-size: 14px; }
+.bluff-card .big { position: absolute; right: 4px; bottom: 4px; font-size: 22px; }
+.bluff-hand .bluff-card { margin: -18px 0 0 calc(-1 * var(--over)); transition: transform .1s ease; touch-action: manipulation; }
+.bluff-hand .bluff-card:disabled { opacity: 1; }
+/* A small dot marks the cards that are honestly playable this turn. */
+.bluff-card.need::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 40px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-light);
+}
+.bluff-card.sel { transform: translateY(-14px); border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), -1px 4px 6px rgba(0, 0, 0, .3); }
+.bluff-card.lie { box-shadow: 0 0 0 3px #ffb347; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bluff-hand .bluff-card { transition: none; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="bluff.js"></script>
+</body>
+</html>
