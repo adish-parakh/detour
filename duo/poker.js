@@ -493,6 +493,8 @@
     blindsFor, START_STACK, PRE, AI,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
+  // Poker Table (pokertable.js) reuses the cards and hand evaluator.
+  if (typeof window !== 'undefined') window.PokerEngine = engine;
   if (typeof Duo === 'undefined') return;
 
   // ---------- table UI ----------
