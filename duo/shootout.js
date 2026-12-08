@@ -137,6 +137,8 @@
   const BALL = { x: CX, y: 392 };
   const TAU = Math.PI * 2;
   const ZONE_KEYS = { KeyQ: 0, KeyW: 1, KeyE: 2, KeyA: 3, KeyS: 4, KeyD: 5 };
+  // Online, the second player's W A S D reach the game as arrow keys.
+  const ZONE_KEYS_ONLINE = Object.assign({ ArrowUp: 1, ArrowLeft: 3, ArrowDown: 4, ArrowRight: 5 }, ZONE_KEYS);
   const DETAIL = { over: 'Over the bar', wide: 'Wide', bar: 'Off the crossbar', post: 'Off the post' };
   const toScreen = (tx, ty) => ({ x: CX + tx * HALF_W, y: GBOT - ty * GH });
   const ease = (t) => 1 - (1 - clamp(t, 0, 1)) ** 3;
@@ -157,7 +159,7 @@
       '<ul>' +
       '<li><b>Kick:</b> swipe from the ball toward the goal. Direction is your aim, a longer or quicker swipe lifts the ball higher, and too much sends it over the bar. Bend the swipe to curl the shot.</li>' +
       '<li><b>Keyboard kick:</b> press <kbd>Space</kbd> or <kbd>Enter</kbd> to start, again to stop the aim marker, and once more to stop the power bar.</li>' +
-      '<li><b>Keeper, 2 players:</b> before the kick, the keeper secretly picks one of six dives (the device is passed over and back). The dive saves the shot if the ball ends up within reach.</li>' +
+      '<li><b>Keeper, 2 players:</b> before the kick, the keeper secretly picks one of six dives (the device is passed over and back; online, the kicker\'s screen is covered meanwhile). The dive saves the shot if the ball ends up within reach.</li>' +
       '<li><b>Keeper, vs Computer:</b> tap or click where to dive as the computer shoots. Watch the run-up for a hint, and do not leave it too late.</li>' +
       '<li>Dive keys: <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> high, <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> low.</li>' +
       '<li>Shots tight to a post or just under the bar are out of reach even for a keeper who guesses right.</li>' +
@@ -188,6 +190,12 @@
       const font = (px, weight) => `${weight || 700} ${Math.round(px * textScale)}px system-ui, -apple-system, "Segoe UI", sans-serif`;
       const crowd = Array.from({ length: 150 }, (_, i) => [Math.random() * W, 8 + Math.random() * 100, i % 5]);
       const who = (i, verb) => (ctx.names[i] === 'You' ? 'You ' + verb : ctx.names[i] + ' ' + verb + 's');
+
+      // Online both players share this page: the host's own input is real, the guest's is replayed
+      // (and their keys arrive as the arrows and Enter). Only the player whose move it is may make it.
+      const zoneKeys = ctx.online ? ZONE_KEYS_ONLINE : ZONE_KEYS;
+      const seatOf = (e) => (e.isTrusted || /^(Key[WASD]|Space)$/.test(e.code || '') ? 0 : 1);
+      const mine = (e, i) => !ctx.online || seatOf(e) === i;
 
       function showScores() {
         [0, 1].forEach((i) => ctx.setScore(i, logic.goals(m, i)));
@@ -236,16 +244,20 @@
         } else {
           if (!ctx.cpu) {
             ctx.setStatus(round + ' · ' + ctx.names[kp] + ' picks a dive in secret.');
-            await ctx.handoff(kp, 'You are in goal. Pick your dive in secret.');
+            // Online the text is read by the kicker, whose screen is covered while the keeper chooses.
+            await ctx.handoff(kp, ctx.online ? round + ' · ' + ctx.names[kp] + ' is picking a dive in secret. You shoot as soon as they are set.'
+              : 'You are in goal. Pick your dive in secret.');
             if (!ctx.alive) return;
             sc.pick = true;
             zone = await new Promise((res) => { want = { type: 'zone', fn: res }; });
             want = null;
             sc.pick = false;
-            await ctx.handoff(k, 'The keeper is set. Step up and take your kick.');
+            // The choice stays in `zone` and is not drawn until the dive, so online both can watch from here on.
+            if (ctx.online) ctx.share();
+            else await ctx.handoff(k, 'The keeper is set. Step up and take your kick.');
             if (!ctx.alive) return;
           }
-          ctx.setStatus(round + ' · ' + who(k, 'shoot') + ': swipe from the ball toward the goal.');
+          ctx.setStatus(round + ' · ' + (ctx.online ? ctx.names[kp] + ' is set. ' : '') + who(k, 'shoot') + ': swipe from the ball toward the goal.');
           shot = await new Promise((res) => { want = { type: 'kick', fn: res }; });
           want = null;
           sc.swipe = null;
@@ -297,7 +309,8 @@
         if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
         const p = point(e);
         e.preventDefault();
-        if (want.type === 'zone') { want.fn(zoneAt(p)); return; }
+        if (want.type === 'zone') { if (mine(e, sc.keeper)) want.fn(zoneAt(p)); return; }
+        if (!mine(e, sc.kicker)) return;
         sc.kb = null;
         sc.swipe = { id: e.pointerId, pts: [{ x: p.x, y: p.y, t: e.timeStamp }] };
         canvas.setPointerCapture(e.pointerId);
@@ -321,10 +334,10 @@
         if (!want || e.repeat || document.querySelector('dialog[open]')) return;
         if (e.target instanceof HTMLSelectElement || e.ctrlKey || e.metaKey || e.altKey) return;
         if (want.type === 'zone') {
-          if (e.code in ZONE_KEYS) { want.fn(ZONE_KEYS[e.code]); e.preventDefault(); }
+          if (e.code in zoneKeys && mine(e, sc.keeper)) { want.fn(zoneKeys[e.code]); e.preventDefault(); }
           return;
         }
-        if (e.code !== 'Space' && e.code !== 'Enter') return;
+        if ((e.code !== 'Space' && e.code !== 'Enter') || !mine(e, sc.kicker)) return;
         e.preventDefault();
         if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
         if (sc.swipe) return;

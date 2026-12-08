@@ -17,8 +17,8 @@
   };
   const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ } };
 
-  // Games whose hidden hands aren't ready for play across two devices yet.
-  const NO_ONLINE = ['poker', 'bluff', 'lastcard', 'seabattle', 'pinpoint', 'shootout'];
+  // Games that can't be played across two devices yet (Pinpoint's map is too heavy to mirror).
+  const NO_ONLINE = ['pinpoint'];
 
   const Duo = (window.Duo = { el });
 

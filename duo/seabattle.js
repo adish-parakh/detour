@@ -170,7 +170,7 @@
       + '<li><strong>Placing:</strong> tap the grid to drop the highlighted ship, <kbd>Rotate</kbd> to turn it, tap a placed ship to pick it up again, or <kbd>Shuffle</kbd> for a random layout. Ships may touch but not overlap. Press <kbd>Ready</kbd> when done.</li>'
       + '<li><strong>Firing:</strong> tap a square in the big grid. A small dot is a miss, a large one a hit, and a ship turns dark once every square of it is hit. One shot per turn, hit or miss.</li>'
       + '<li>The number beside each name is how many of that player\'s ships are still afloat. Sink all five to win.</li></ul>'
-      + '<p>With two players, pass the device when the screen asks — no peeking. Arrow keys move around the grid.</p>',
+      + '<p>With two players, pass the device when the screen asks — no peeking. Online, each of you sees only your own fleet; the result of every shot is shown to both. Arrow keys move around the grid.</p>',
 
     start(ctx) {
       const el = ctx.el;
@@ -354,6 +354,25 @@
         ctx.stage.append(wrap);
       }
 
+      // Online, between turns: both sets of waters with only what both players know (shots and
+      // sunk ships). Nothing of an unhit ship is in here unless reveal is set, at the very end.
+      function showBoth(opts) {
+        const { reveal, last } = opts || {};
+        const wrap = el('div', 'sb-battle sb-both');
+        [0, 1].forEach((p) => {
+          const bd = boards[p];
+          const g = makeGrid('sb-own' + p, 'div');
+          paint(g.cells, bd, !!reveal);
+          if (last && last[0] === p) g.cells[last[1]].classList.add('last');
+          const n = Rules.afloat(bd);
+          const half = el('div');
+          half.append(el('p', 'sb-cap', ctx.names[p] + "'s waters · " + (n === 1 ? '1 ship' : n + ' ships') + ' afloat'), g.root);
+          wrap.append(half);
+        });
+        ctx.stage.textContent = '';
+        ctx.stage.append(wrap);
+      }
+
       const describe = (p, i, res) => {
         const who = ctx.names[p];
         if (res.sunk) return `${who} sank a ${res.sunk.len}-long ship at ${coord(i)}!`;
@@ -370,7 +389,13 @@
               if (!res) return;
               fired = true;
               note = describe(p, i, res);
-              showView(p, { reveal: res.won });
+              if (ctx.online) {
+                // The shooter's own fleet leaves the screen before the other player may look again.
+                showBoth({ reveal: res.won, last: [1 - p, i] });
+                ctx.share();
+              } else {
+                showView(p, { reveal: res.won });
+              }
               ctx.setStatus(note);
               scores();
               done(res);
@@ -386,7 +411,9 @@
           ctx.stage.textContent = '';
           ctx.setStatus('');
           ctx.setTurn(p);
-          await ctx.handoff(p, 'Time to place your fleet in secret.');
+          // Online the text is read by the player who waits, not the one who places.
+          await ctx.handoff(p, !ctx.online ? 'Time to place your fleet in secret.'
+            : ctx.names[p] + ' is placing their fleet. ' + (p ? 'The battle starts as soon as they are ready.' : 'You place yours next.'));
           if (!ctx.alive) return;
           await placement(p);
           if (!ctx.alive) return;
@@ -411,7 +438,9 @@
               // Blank the table before the cover comes off for the next player.
               ctx.stage.textContent = '';
               ctx.setStatus('');
-              await ctx.handoff(turn);
+              const left = Rules.afloat(boards[1 - turn]);
+              await ctx.handoff(turn, !ctx.online ? undefined
+                : (note ? note + ' ' : '') + ctx.names[turn] + ' is taking aim — you have ' + (left === 1 ? '1 ship' : left + ' ships') + ' afloat.');
               if (!ctx.alive) return;
             }
             res = await humanShot(turn);
@@ -422,7 +451,7 @@
             return;
           }
           if (!ctx.isCpu(turn)) {
-            await ctx.wait(ctx.cpu ? 500 : 1400); // long enough to read the result before passing on
+            await ctx.wait(ctx.cpu ? 500 : ctx.online ? 2000 : 1400); // long enough to read the result before passing on
             if (!ctx.alive) return;
           }
           turn = 1 - turn;

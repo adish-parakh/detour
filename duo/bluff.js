@@ -404,7 +404,12 @@
         viewer = null;
         render();
         ctx.setStatus('');
-        ctx.handoff(r).then(() => {
+        // Online the player who just played waits behind a cover; tell them what is going on.
+        const note = ctx.online
+          ? name(p) + ' played ' + plural(ids.length, 'card') + ' as “' + text + '” · Pile: ' + plural(st.pile.length, 'card') +
+            ' · ' + name(r) + ' is deciding whether to call bluff.'
+          : undefined;
+        ctx.handoff(r, note).then(() => {
           if (!ctx.alive) return;
           viewer = r;
           render();
@@ -422,12 +427,35 @@
       reveal = ev.called ? ev : null;
       if (st.phase === 'over') {
         say(name(st.winner) + ' got rid of every card.');
+        if (ctx.online) viewer = null; // the result is for both players, so no hand stays on screen
         render();
         ctx.setStatus('');
+        ctx.share();
         ctx.end({ winner: st.winner });
         return;
       }
       const p = st.turn;
+      if (ctx.online) {
+        // The answer was given on the caller's screen. They play next, so it stays theirs, but the
+        // other player should hear what happened, and see the cards when they are turned over.
+        const count = (i) => name(i) + ' ' + st.hands[i].length;
+        const note = log[0] + ' ' + name(p) + ' is playing ' + ranksWord(st.need) + ' · Pile: ' + plural(st.pile.length, 'card') +
+          ' · Cards: ' + count(0) + ', ' + count(1) + '.';
+        const resume = () => {
+          ctx.seat(p, note);
+          viewer = p;
+          render();
+          promptPlay();
+        };
+        if (!ev.called) { resume(); return; }
+        viewer = null;
+        render();
+        ctx.setTurn(p);
+        ctx.setStatus(log[0]);
+        ctx.share();
+        ctx.after(2600, resume);
+        return;
+      }
       if (ctx.isCpu(p)) {
         waiting = true;
         render();
@@ -446,7 +474,10 @@
       promptPlay();
     } else {
       ctx.setTurn(0);
-      ctx.handoff(0, 'Each player only looks at their own hand.').then(() => {
+      const first = ctx.online
+        ? name(0) + ' starts, playing ' + ranksWord(st.need) + ' · ' + plural(st.hands[1].length, 'card') + ' each.'
+        : 'Each player only looks at their own hand.';
+      ctx.handoff(0, first).then(() => {
         if (!ctx.alive) return;
         viewer = 0;
         render();

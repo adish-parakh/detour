@@ -610,6 +610,9 @@
       ctx.on(window, 'keydown', (e) => {
         if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.target instanceof HTMLSelectElement || document.querySelector('dialog[open]')) return;
+        // Online both keyboards reach this page (the guest's keys are replayed, so they are not
+        // "trusted"); only the player whose turn it is may act with theirs.
+        if (ctx.online && pending && e.code !== 'KeyN' && e.isTrusted !== (pending.L.p === 0)) return;
         if (e.code === 'KeyF') choose('fold');
         else if (e.code === 'KeyC') choose('call');
         else if (e.code === 'KeyR') choose('raise');
@@ -727,6 +730,8 @@
         }
         const r = pending.resolve;
         pending = null;
+        // Online the page is copied to the other device: don't leave the bet size that was being considered on it.
+        if (ctx.online) { raiseAmount = 0; slider.value = slider.min; }
         r(a);
       }
 
@@ -768,6 +773,16 @@
         return names[r.winner] + ' ' + verb(r.winner, 'win') + ' ' + r.pot + ' ' + withHand(r.names[r.winner]) + '.';
       }
 
+      // Online, the player who is waiting cannot see the table, so their cover says where things stand.
+      // Everything in it is public.
+      function publicNote() {
+        const cardText = (c) => RANK_LABEL[c >> 2] + SUIT_GLYPH[c & 3];
+        const parts = [lastMsg.replace(/\.$/, ''), 'Pot ' + (h.total[0] + h.total[1])];
+        if (h.board.length) parts.push('Board ' + h.board.map(cardText).join(' '));
+        parts.push('Stacks: ' + names[0] + ' ' + h.stacks[0] + ', ' + names[1] + ' ' + h.stacks[1]);
+        return parts.join(' · ');
+      }
+
       // ----- the match loop -----
       async function run() {
         while (ctx.alive) {
@@ -794,6 +809,12 @@
                 lastMsg += ' ' + ['', 'The flop is out.', 'The turn is out.', 'The river is out.'][h.street];
               }
               render();
+              if (ctx.online && !h.done && h.toAct != null) {
+                // Both players are watching: let the new cards be seen before one screen is covered again.
+                headline(['', 'The flop', 'The turn', 'The river'][h.street]);
+                await ctx.wait(1300);
+                if (!ctx.alive) return;
+              }
               continue;
             }
             const p = h.toAct;
@@ -810,7 +831,7 @@
                 viewer = null;
                 render();
                 headline('');
-                await ctx.handoff(p, lastMsg);
+                await ctx.handoff(p, ctx.online ? publicNote() : lastMsg);
                 if (!ctx.alive) return;
                 viewer = p;
               }
@@ -823,8 +844,13 @@
             const [label, sentence] = describeAction(h.last);
             tags[p] = label;
             lastMsg = sentence;
+            // Online, once the betting round is closed the table is for both players to watch
+            // (the next street, an all-in run-out or the result), so the hand goes face down first.
+            const open = ctx.online && h.toAct == null;
+            if (open) viewer = null;
             render();
             headline(sentence);
+            if (open) ctx.share();
           }
 
           // After a fold nobody gets to see anything in a shared-device game.
@@ -835,6 +861,7 @@
           nextText.textContent = text;
           render();
           headline(text);
+          ctx.share(); // the result is for both players (hole cards are down unless it was a showdown)
           if (matchOver) {
             const w = 1 - broke;
             ctx.end({ winner: w, text: names[w] + ' ' + verb(w, 'win') + ' the match in ' + m.handNo + (m.handNo === 1 ? ' hand' : ' hands') + '.' });

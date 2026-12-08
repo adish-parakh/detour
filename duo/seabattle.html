@@ -23,6 +23,13 @@ button.sb-cell:not(:disabled) { cursor: pointer; }
 .sb-cell.hit::after { inset: 20%; background: var(--hit); opacity: 1; }
 .sb-cell.sunk { background: var(--ink); }
 .sb-cell.sunk::after { inset: 26%; background: var(--hit); opacity: 1; }
+.sb-cell.last { outline: 3px solid var(--accent); outline-offset: -1px; z-index: 1; }
+.sb-both { flex-direction: row; align-items: flex-start; max-width: 620px; }
+.sb-both > div { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.sb-both .sb-grid { gap: 1px; padding: 4px; border-radius: 10px; }
+.sb-both .sb-cell { border-radius: 3px; }
+.sb-both .sb-cap { font-size: 12px; text-align: center; }
+@media (max-width: 420px) { .sb-both { flex-direction: column; align-items: center; } .sb-both > div { width: 78%; flex: none; } }
 .sb-cap { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .sb-side { display: flex; align-items: flex-start; justify-content: center; gap: 16px; width: 100%; }
 .sb-side > div { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }

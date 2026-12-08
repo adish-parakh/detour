@@ -499,6 +499,15 @@
       after(draw(st));
     }
 
+    // Online, the player who is waiting cannot see the table, so their cover says where things stand.
+    // Everything in it is public: the last event, the top card and how many cards each player holds.
+    function publicNote() {
+      const top = topCard(st);
+      return log[0] + ' Top card: ' + cardName(top) + (top.suit < 0 ? ' (suit: ' + SUIT_NAMES[st.suit] + ')' : '') +
+        ' · ' + name(0) + ' has ' + plural(st.hands[0].length, 'card') + ', ' + name(1) + ' has ' + plural(st.hands[1].length, 'card') +
+        ' · Draw pile: ' + st.draw.length + '.';
+    }
+
     // Log what happened, then move on to whoever acts next.
     function after(ev) {
       const p = ev.player;
@@ -523,6 +532,7 @@
       if (st.turn !== p) { beginTurn(); return; }
       render();
       prompt();
+      ctx.seat(p, publicNote()); // same player again: only the waiting player's note changes
       if (ctx.isCpu(p)) ctx.after(850, cpuStep);
     }
 
@@ -550,12 +560,20 @@
       viewer = null;
       render();
       ctx.setStatus('');
-      ctx.handoff(p).then(() => {
+      ctx.handoff(p, ctx.online ? publicNote() : undefined).then(() => {
         if (!ctx.alive) return;
         viewer = p;
         render();
         prompt();
       });
+    }
+
+    // Online, the end of a round is for both players to see, so no hand stays on screen.
+    function showAll() {
+      if (!ctx.online) return;
+      viewer = null;
+      render();
+      ctx.share();
     }
 
     function roundOver() {
@@ -570,12 +588,14 @@
       if (!match) {
         render();
         ctx.setStatus('');
+        showAll();
         ctx.end({ winner: w, text: st.stale ? text : undefined });
         return;
       }
       if (w != null && won[w] >= 3) {
         render();
         ctx.setStatus('');
+        showAll();
         ctx.end({ winner: w, text: verb(w, 'win', 'wins') + ' the match ' + won[w] + '–' + won[1 - w] + '!' });
         return;
       }
@@ -583,6 +603,7 @@
       round += 1;
       render();
       ctx.setStatus(text + ' Rounds: ' + name(0) + ' ' + won[0] + ' – ' + won[1] + ' ' + name(1) + '.');
+      showAll();
     }
 
     function startRound() {

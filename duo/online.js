@@ -176,6 +176,7 @@
       if (mirror) mirror.remove();
       mirror = null;
       tracks = [];
+      main.inert = false;
       viewer = null;
       lastHtml = '';
     }
@@ -242,7 +243,7 @@
           return;
         }
         if (c !== conn) return;
-        if (msg.t === 'ev') replay(msg);
+        if (msg.t === 'ev') { if (viewer !== 0) replay(msg); }
         else if (msg.t === 'new') api.begin();
       });
       const gone = () => {
@@ -250,6 +251,7 @@
         conn = null;
         stopCapture();
         api.wait(null);
+        main.inert = false;
         setBar('Room ' + code + ' · your friend left. They can rejoin with the same code.');
       };
       c.on('close', gone);
@@ -334,6 +336,8 @@
       viewer = i === 0 || i === 1 ? i : null;
       if (viewer === 1) api.wait(names[1] + "'s turn", text || 'This part is for their eyes only.');
       else api.wait(null);
+      // A covered player must not reach the buttons underneath by keyboard either.
+      main.inert = viewer === 1;
       send({ t: 'view', who: viewer, name: names[0], text: text || '' });
       if (viewer !== 0) { lastHtml = ''; schedule(); }
     }
@@ -437,6 +441,7 @@
           else if (msg.t === 'view') {
             if (msg.who === 0) api.wait(String(msg.name || 'Your friend') + "'s turn", String(msg.text || '') || 'This part is for their eyes only.');
             else api.wait(null);
+            if (mirror) mirror.inert = msg.who === 0;
           }
         });
         const gone = () => {
