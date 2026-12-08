@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>API usage — Detour</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="duo/shell.css">
+<style>
+.us-intro { margin: 0 0 14px; color: var(--muted); }
+.us-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; padding: 14px 16px; border-radius: 16px; border: 2px solid var(--line); background: var(--card); box-shadow: var(--shadow); }
+.us-summary strong { font-family: var(--display); font-size: 20px; }
+.us-summary small { display: block; color: var(--muted); }
+.us-summary.ok { border-color: #2f9e6b; }
+.us-summary.warn { border-color: #d19a1f; }
+.us-summary.bad { border-color: #cf4a3a; }
+.us-list { display: grid; gap: 10px; }
+.us-card { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); }
+.us-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.us-head b { font-family: var(--display); font-size: 17px; overflow-wrap: anywhere; }
+.us-head small { display: block; color: var(--muted); font-weight: 600; }
+.us-pill { flex: none; padding: 3px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; color: #fff; background: #6b7380; }
+.us-pill.ok { background: #2f9e6b; }
+.us-pill.limited, .us-pill.badkey { background: #cf4a3a; }
+.us-pill.error { background: #b07a12; }
+.us-meter { display: grid; gap: 3px; font-size: 14px; }
+.us-meter span { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; }
+.us-meter span i { font-style: normal; color: var(--muted); font-weight: 500; }
+.us-track { height: 9px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.us-track div { height: 100%; border-radius: 999px; background: #2f9e6b; }
+.us-track div.low { background: #d19a1f; }
+.us-track div.out { background: #cf4a3a; }
+.us-note { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.us-foot { margin: 16px 2px 0; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="lead">
+    <a class="hub-link" href="index.html" title="All games" aria-label="All games"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></a>
+    <h1>API usage</h1>
+  </div>
+  <nav class="actions"><button class="ghost" id="again" type="button">Check again</button></nav>
+</header>
+<main class="wrap">
+  <p class="us-intro">Byway, Topbinz, Yawyb and Football Tic-Tac-Toe use AI models to write questions and judge answers. Each model has a free allowance on its API key. This page asks every model for one word and shows whether its limit has been reached.</p>
+  <div class="us-summary" id="summary" aria-live="polite"><div><strong>Checking…</strong></div></div>
+  <div class="us-list" id="list"></div>
+  <p class="us-foot" id="foot"></p>
+</main>
+<script>
+(() => {
+  'use strict';
+  const API = 'https://byway-ai.adish-parakh.workers.dev';
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const summary = document.getElementById('summary');
+  const list = document.getElementById('list');
+  const foot = document.getElementById('foot');
+  const again = document.getElementById('again');
+  const PROVIDER = { groq: 'Groq', gemini: 'Google Gemini' };
+  const JOB = { trip: 'writes questions', judge: 'judges answers' };
+  const STATE = { ok: 'Working', limited: 'Limit reached', badkey: 'Key rejected', error: 'Not answering', nokey: 'No key set' };
+  const fmt = (n) => (n == null ? '?' : Number(n).toLocaleString());
+
+  // Groq writes waits like "2m59.56s" or "7.66s"; say them in plain words.
+  function wait(reset) {
+    const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?$/.exec(String(reset || ''));
+    if (!m || !reset) return '';
+    const secs = (Number(m[1]) || 0) * 3600 + (Number(m[2]) || 0) * 60 + (Number(m[3]) || 0);
+    if (secs < 1) return 'full again now';
+    if (secs < 90) return 'full again in ' + Math.ceil(secs) + ' s';
+    if (secs < 5400) return 'full again in ' + Math.round(secs / 60) + ' min';
+    return 'full again in ' + (secs / 3600).toFixed(1) + ' h';
+  }
+
+  function meter(label, m) {
+    const box = el('div', 'us-meter');
+    const line = el('span');
+    line.append(label + ': ' + fmt(m.remaining) + ' of ' + fmt(m.limit) + ' left', el('i', '', wait(m.reset)));
+    const track = el('div', 'us-track');
+    const fill = el('div');
+    const share = m.limit > 0 && m.remaining != null ? Math.max(0, Math.min(1, m.remaining / m.limit)) : 0;
+    fill.style.width = (share * 100).toFixed(1) + '%';
+    if (share <= 0) fill.className = 'out'; else if (share < 0.15) fill.className = 'low';
+    track.append(fill);
+    box.append(line, track);
+    return box;
+  }
+
+  function card(p) {
+    const c = el('div', 'us-card');
+    const head = el('div', 'us-head');
+    const name = el('div');
+    name.append(el('b', '', String(p.model)), el('small', '', (PROVIDER[p.provider] || p.provider) + ' · ' + (Array.isArray(p.jobs) ? p.jobs.map((j) => JOB[j] || j).join(' and ') : '')));
+    head.append(name, el('span', 'us-pill ' + (STATE[p.state] ? p.state : 'error'), STATE[p.state] || 'Unknown'));
+    c.append(head);
+    if (p.requests) c.append(meter('Requests today', p.requests));
+    if (p.tokens) c.append(meter('Tokens this minute', p.tokens));
+    let note = '';
+    if (p.state === 'ok' && !p.requests) note = 'This provider does not say how much is left, only whether it still answers. It is answering, so the limit has not been reached.';
+    if (p.state === 'limited') note = 'The limit for this key has been reached.' + (p.retryAfter ? ' Try again in about ' + Math.ceil(p.retryAfter) + ' seconds.' : ' Daily limits reset once a day.');
+    if (p.state === 'badkey') note = 'The provider refused the key. It may have been deleted or replaced.';
+    if (p.state === 'nokey') note = 'No key for this provider is saved on the server, so it is skipped.';
+    if (note) c.append(el('p', 'us-note', note));
+    if (p.note) c.append(el('p', 'us-note', 'Provider says: ' + p.note));
+    return c;
+  }
+
+  function show(data) {
+    const all = Array.isArray(data.providers) ? data.providers : [];
+    const keyed = all.filter((p) => p.state !== 'nokey');
+    const ok = keyed.filter((p) => p.state === 'ok').length;
+    const limited = keyed.filter((p) => p.state === 'limited').length;
+    let cls = 'ok';
+    let title = 'No limit reached';
+    let detail = 'All ' + keyed.length + ' models are answering.';
+    if (!keyed.length) { cls = 'bad'; title = 'No API key is set'; detail = 'The games fall back to their built-in questions.'; }
+    else if (ok === 0) { cls = 'bad'; title = limited ? 'Limit reached on every model' : 'No model is answering'; detail = 'AI questions and judging are unavailable until this clears. The games fall back to built-in questions.'; }
+    else if (ok < keyed.length) { cls = 'warn'; title = limited ? 'Limit reached on ' + limited + ' of ' + keyed.length + ' models' : 'Some models are not answering'; detail = 'The games still work: they switch to the models that are answering.'; }
+    summary.className = 'us-summary ' + cls;
+    summary.textContent = '';
+    const box = el('div');
+    box.append(el('strong', '', title), el('small', '', detail));
+    summary.append(box);
+    list.textContent = '';
+    all.forEach((p) => list.append(card(p)));
+    const when = new Date(data.checked);
+    foot.textContent = 'Checked at ' + (Number.isNaN(when.getTime()) ? 'an unknown time' : when.toLocaleTimeString()) +
+      (data.cached ? ' (a result is reused for two minutes, because every check uses one request per model).' : '.') +
+      ' Limits are per model and belong to the API key saved on the server.';
+  }
+
+  function fail(text) {
+    summary.className = 'us-summary bad';
+    summary.textContent = '';
+    const box = el('div');
+    box.append(el('strong', '', 'Could not check'), el('small', '', text));
+    summary.append(box);
+    list.textContent = '';
+    foot.textContent = '';
+  }
+
+  async function check() {
+    again.disabled = true;
+    summary.className = 'us-summary';
+    summary.textContent = '';
+    summary.append(el('strong', '', 'Checking…'));
+    try {
+      const r = await fetch(API + '/status', { cache: 'no-store' });
+      if (r.status === 404) fail('The server does not have the usage check yet. It needs to be redeployed.');
+      else if (r.status === 429) fail('Too many checks in a row. Wait a minute and try again.');
+      else if (!r.ok) fail('The server answered with an error (' + r.status + ').');
+      else show(await r.json());
+    } catch (e) {
+      fail('The server could not be reached. Check your internet connection.');
+    }
+    again.disabled = false;
+  }
+
+  again.addEventListener('click', check);
+  check();
+})();
+</script>
+</body>
+</html>

@@ -10,7 +10,7 @@ Small puzzle games and head-to-head games in one installable web app.
 - **Yawyb** — Byway backwards: see the answers, work out the question.
 
 Head-to-head games (`duo/`), each for two players on one device, online with a room code (`duo/online.js`),
-or against the computer: Poker, Poker Table (2 to 8 players, each on their own device), Blackjack, Football Tic-Tac-Toe, Pool, Football, Grand Prix, Bluff, Last Card, Pinpoint, Chess, Checkers, Four in a Row, Reversi,
+or against the computer: Poker, Poker Table, Bluff Table and Last Card Table (2 to 8 players, each on their own device), Blackjack, Football Tic-Tac-Toe, Pool, Football, Grand Prix, Bluff, Last Card, Pinpoint, Chess, Checkers, Four in a Row, Reversi,
 Five in a Row, Noughts & Crosses, Dots & Boxes, Mancala, Sea Battle, Pairs, Air Hockey, Rally, Tank Duel,
 Light Trails, Sumo Push, Archery Duel, Penalty Shootout, Tug of War, Quick Draw and High Roller (play chips only).
 They share one page shell, `duo/shell.js` and `duo/shell.css`.

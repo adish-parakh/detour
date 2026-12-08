@@ -7,31 +7,10 @@
 <meta name="theme-color" content="#18202b">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="party.css">
 <style>
 /* Poker Table: up to eight seats round one felt. Card faces stay light in both themes. */
 :root { --accent-light: #1f7a5a; --accent-dark: #3fbf93; }
-
-.pt-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; padding: 7px 8px 7px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 14px; font-weight: 600; }
-.pt-bar b { font-family: var(--display); letter-spacing: .12em; }
-
-/* ----- lobby ----- */
-.pt-lobby { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 14px; }
-.pt-box { display: flex; flex-direction: column; gap: 10px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
-.pt-box h2 { margin: 0; font-family: var(--display); font-size: 19px; }
-.pt-box p { margin: 0; color: var(--muted); font-size: 14px; }
-.pt-field { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-weight: 600; font-size: 14px; color: var(--muted); }
-.pt-field input[type="text"], .pt-field select { border: 2px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); padding: 7px 11px; font-weight: 700; }
-.pt-field input[type="text"] { flex: 1 1 140px; min-width: 0; }
-.pt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.pt-list li { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 4px 6px 4px 12px; border: 1px solid var(--line); border-radius: 12px; font-weight: 700; }
-.pt-list li span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pt-list small { flex: none; color: var(--muted); font-weight: 600; }
-.pt-list .ghost { flex: none; padding: 3px 10px; }
-.pt-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.pt-code { font-family: var(--display); font-size: 40px; font-weight: 800; letter-spacing: .18em; line-height: 1.1; }
-.pt-link { font-size: 13px; word-break: break-all; color: var(--muted); }
-.pt-note { font-weight: 600; color: var(--ink) !important; }
-.pt-start { align-self: stretch; min-height: 48px; font-size: 17px; }
 
 /* ----- table ----- */
 .pt-table {
@@ -49,19 +28,10 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.pt-others { display: grid; grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); gap: 6px; }
-.pt-seat { --pk-w: 30px; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 6px 5px; border-radius: 13px; border: 2px solid transparent; background: rgba(0, 0, 0, .24); }
-.pt-seat.pt-turn { border-color: rgba(255, 255, 255, .85); }
-.pt-seat.pt-win { border-color: #f2c94c; background: rgba(242, 201, 76, .2); }
-.pt-seat.pt-out { opacity: .45; }
+.pt-seat { --pk-w: 30px; }
 .pt-seat.pt-folded .pt-cards { opacity: .35; }
-.pt-head { display: flex; align-items: center; justify-content: center; gap: 5px; max-width: 100%; }
-.pt-name { min-width: 0; font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pt-d { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #f6f1e2; color: #1a1f28; font-style: normal; font-weight: 800; font-size: 11px; }
-.pt-stack { font-family: var(--display); font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; }
 .pt-cards { display: flex; gap: 4px; min-height: calc(var(--pk-w) * 1.4); }
-.pt-tag { min-height: 17px; max-width: 100%; font-size: 12px; font-weight: 700; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
-.pt-win .pt-tag { color: #f7d977; }
 .pt-me { --pk-w: clamp(44px, 13vw, 60px); flex-direction: row; justify-content: center; gap: 14px; padding: 8px 10px; }
 .pt-me .pt-info { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .pt-me .pt-name { font-size: 15px; }
@@ -93,9 +63,6 @@
 .poker-btn:hover:not(:disabled) { border-color: var(--accent); }
 .poker-call { border-color: var(--accent); }
 .poker-raise { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.poker-next { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
-.poker-result { flex: 1 1 200px; margin: 0; font-weight: 600; }
-.poker-next .primary { min-height: 44px; }
 
 @media (max-width: 420px) {
   .pt-table { padding: 10px 7px; border-width: 5px; border-radius: 24px; }
@@ -109,6 +76,7 @@
 <body>
 <script src="poker.js"></script>
 <script src="pokertable-engine.js"></script>
+<script src="party.js"></script>
 <script src="pokertable.js"></script>
 </body>
 </html>

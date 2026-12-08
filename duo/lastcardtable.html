@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Last Card Table — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="party.css">
+<style>
+:root { --accent-light: #6b4fc0; --accent-dark: #a993f2; }
+/* Card faces keep a light paper colour in both themes; --sc is a suit colour for paper, --sc-hi for dark surfaces. */
+:root { --lc-face: #fbf8ef; --lc-edge: #b9b2a0; --lc-dark: #252d3a; }
+@media (prefers-color-scheme: dark) {
+  :root { --lc-face: #ebe6d8; --lc-edge: #8b8676; }
+}
+.lc-s0 { --sc: #0b8480; --sc-hi: #4fd1c9; }
+.lc-s1 { --sc: #a96a00; --sc-hi: #f5b83d; }
+.lc-s2 { --sc: #7448c9; --sc-hi: #b79cff; }
+.lc-s3 { --sc: #d0412f; --sc-hi: #ff8a78; }
+
+.lc-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; font-size: 14px; font-weight: 700; }
+.lc-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.lc-flag { flex: none; padding: 2px 10px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 13px; white-space: nowrap; animation: lc-pulse 1s ease-in-out infinite alternate; }
+@keyframes lc-pulse { to { transform: scale(1.08); } }
+.lc-fan { flex: none; display: flex; margin-left: auto; padding-left: 15px; }
+.lc-back {
+  flex: none;
+  width: 24px;
+  height: 34px;
+  margin-left: -15px;
+  border-radius: 4px;
+  border: 1.5px solid #f4efe2;
+  background: radial-gradient(circle, #f2c14e 0 22%, transparent 24%), repeating-linear-gradient(135deg, #3a2f66 0 5px, #4b3d85 5px 10px);
+  box-shadow: -1px 0 2px rgba(0, 0, 0, .3);
+}
+
+.lc-table {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 14px 12px;
+  border-radius: 16px;
+  background: var(--felt);
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+.lc-deck { position: relative; flex: none; padding: 0; border: 0; background: none; border-radius: 8px; }
+.lc-deck:disabled { opacity: .8; }
+.lc-deck .lc-back { display: block; width: 50px; height: 74px; margin: 0; border-radius: 8px; }
+.lc-deck b { position: absolute; right: -8px; bottom: -8px; min-width: 28px; padding: 1px 6px; border-radius: 999px; background: #fff; color: #18202b; font-size: 14px; }
+.lc-pile { flex: none; padding: 8px 10px; }
+.lc-pile .lc-card { transform: scale(1.2); }
+.lc-info { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.lc-k { font-size: 13px; opacity: .9; }
+.lc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 3px 12px 3px 9px;
+  border-radius: 999px;
+  border: 2px solid var(--sc);
+  background: var(--lc-face);
+  color: var(--sc);
+  font-weight: 800;
+}
+.lc-pill svg { width: 18px; height: 18px; }
+button.lc-pill { min-height: 44px; }
+
+.lc-log { width: 100%; min-height: 3.6em; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.lc-log li:first-child { color: var(--ink); font-weight: 600; }
+
+.lc-actions { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; min-height: 44px; }
+.lc-actions .primary, .lc-actions .ghost { min-height: 44px; padding-left: 18px; padding-right: 18px; font-size: 16px; }
+.lc-ask { width: 100%; text-align: center; font-weight: 700; }
+
+.lc-card {
+  position: relative;
+  flex: none;
+  width: 50px;
+  height: 74px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--lc-edge);
+  border-radius: 8px;
+  background: var(--lc-face);
+  color: var(--sc);
+  font-family: var(--display);
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: -1px 0 2px rgba(0, 0, 0, .2);
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* A colour bar down the left edge stays visible when cards overlap. */
+.lc-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--sc); }
+.lc-corner { position: absolute; left: 9px; top: 5px; font-size: 20px; letter-spacing: -.04em; }
+.lc-icon { display: block; width: 19px; height: 19px; }
+.lc-pip { position: absolute; left: 9px; top: 29px; width: 15px; height: 15px; }
+.lc-pill .lc-pip { position: static; }
+.lc-big { position: absolute; right: 5px; bottom: 7px; width: 25px; height: 25px; }
+.lc-act .lc-big { bottom: 17px; width: 20px; height: 20px; }
+.lc-word { position: absolute; left: 5px; right: 0; bottom: 4px; text-align: center; font-size: 9px; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
+.lc-wild { --lc-face: var(--lc-dark); background: var(--lc-dark); border-color: #5b667a; color: #fff; }
+.lc-wild::before { background: linear-gradient(#4fd1c9 0 25%, #f5b83d 25% 50%, #b79cff 50% 75%, #ff8a78 75%); }
+.lc-quad { position: absolute; right: 5px; bottom: 18px; display: grid; grid-template-columns: 14px 14px; gap: 3px; }
+.lc-quad i { display: block; height: 14px; color: var(--sc-hi); }
+.lc-quad svg { display: block; width: 14px; height: 14px; }
+.lc-tinted { box-shadow: 0 0 0 3px var(--sc-hi); }
+
+/* The hand is a wrapping fan: cards overlap sideways and each row tucks under the next. */
+.lc-hand { --over: 6px; display: flex; flex-wrap: wrap; justify-content: center; width: 100%; padding: 32px 0 4px max(0px, var(--over)); }
+.lc-hand.few { --over: -6px; }
+.lc-hand.many { --over: 14px; }
+.lc-hand .lc-card { margin: -16px 0 0 calc(-1 * var(--over)); transition: transform .1s ease; touch-action: manipulation; }
+.lc-hand.live .lc-card:not(.ok) { filter: brightness(.74) saturate(.75); }
+.lc-hand .lc-card.ok { transform: translateY(-5px); box-shadow: 0 0 0 2px var(--accent), -1px 2px 4px rgba(0, 0, 0, .25); }
+.lc-hand .lc-card.sel { transform: translateY(-17px); box-shadow: 0 0 0 3px var(--accent), -1px 5px 8px rgba(0, 0, 0, .35); }
+
+@media (max-width: 400px) {
+  .lc-table { gap: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lc-flag { animation: none; }
+  .lc-hand .lc-card { transition: none; }
+}
+
+/* ----- the table for many players ----- */
+.lt-table { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: 18px; background: var(--felt); color: #fff; box-shadow: var(--shadow); }
+.lt-table .lc-table { background: none; box-shadow: none; padding: 8px 4px; }
+.lt-last { color: #f7d977; }
+.lc-log, .lc-row { max-width: 640px; }
+.lc-hand .lc-card:disabled { opacity: 1; }
+</style>
+</head>
+<body>
+<script src="party.js"></script>
+<script src="lastcardtable.js"></script>
+</body>
+</html>

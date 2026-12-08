@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bluff Table — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="party.css">
+<style>
+/* Card faces keep a light paper colour in both themes so red and black stay readable. */
+:root { --accent-light: #b4472f; --accent-dark: #ec8d73; --bt-face: #fbf8ef; --bt-black: #1b222c; --bt-red: #c4283a; --bt-edge: #b9b2a0; }
+@media (prefers-color-scheme: dark) { :root { --bt-face: #ebe6d8; --bt-edge: #8b8676; } }
+
+.bt-table { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 18px; background: var(--felt); color: #fff; box-shadow: var(--shadow); }
+.bt-mid { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 4px 0; }
+.bt-back { display: block; border-radius: 6px; border: 1.5px solid #f4efe2; background: repeating-linear-gradient(45deg, #2c3e63 0 4px, #3d548c 4px 8px); box-shadow: -1px 0 2px rgba(0, 0, 0, .3); }
+.bt-pile { position: relative; flex: none; width: 72px; height: 82px; border-radius: 9px; outline: 2px dashed rgba(255, 255, 255, .35); outline-offset: -2px; }
+.bt-pile .bt-back { position: absolute; left: calc(8px + var(--i) * 3px); top: calc(12px - var(--i) * 2px); width: 46px; height: 64px; }
+.bt-pile b { position: absolute; right: -6px; bottom: -6px; min-width: 28px; padding: 1px 6px; border-radius: 999px; background: #fff; color: #18202b; text-align: center; font-size: 14px; }
+.bt-info { display: grid; gap: 1px; min-width: 0; }
+.bt-info strong { font-family: var(--display); font-size: 21px; line-height: 1.25; text-transform: capitalize; }
+.bt-info .k { font-size: 13px; opacity: .85; }
+.bt-reveal { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .25); font-weight: 700; }
+.bt-shown { display: flex; gap: 4px; }
+
+.bt-log { width: 100%; max-width: 640px; min-height: 4.6em; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.bt-log li:first-child { color: var(--ink); font-weight: 600; }
+.bt-actions { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; min-height: 48px; }
+.bt-actions button { min-height: 48px; padding-left: 22px; padding-right: 22px; font-size: 16px; }
+.bt-handlabel { align-self: flex-start; margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+
+/* The hand is a wrapping fan: cards overlap sideways and each row tucks under the next. */
+.bt-hand { --over: 6px; display: flex; flex-wrap: wrap; justify-content: center; width: 100%; padding: 34px 0 4px max(0px, var(--over)); }
+.bt-hand.few { --over: -5px; }
+.bt-hand.many { --over: 12px; }
+.bt-hand.lots { --over: 16px; }
+.bt-card { position: relative; flex: none; width: 46px; height: 66px; padding: 0; border: 1px solid var(--bt-edge); border-radius: 7px; background: var(--bt-face); color: var(--bt-black); font-family: var(--display); font-weight: 800; line-height: 1; box-shadow: -1px 0 2px rgba(0, 0, 0, .2); user-select: none; -webkit-user-select: none; }
+.bt-card.red { color: var(--bt-red); }
+.bt-card .r { position: absolute; left: 4px; top: 4px; font-size: 16px; letter-spacing: -.04em; }
+.bt-card .s { position: absolute; left: 4px; top: 22px; font-size: 14px; }
+.bt-card .big { position: absolute; right: 4px; bottom: 4px; font-size: 22px; }
+.bt-hand .bt-card { margin: -18px 0 0 calc(-1 * var(--over)); transition: transform .1s ease; touch-action: manipulation; }
+.bt-hand .bt-card:disabled { opacity: 1; }
+/* A small dot marks the cards that are honestly playable this turn. */
+.bt-card.need::after { content: ""; position: absolute; left: 7px; top: 40px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-light); }
+.bt-card.sel { transform: translateY(-14px); border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), -1px 4px 6px rgba(0, 0, 0, .3); }
+.bt-card.lie { box-shadow: 0 0 0 3px #ffb347; }
+@media (prefers-reduced-motion: reduce) { .bt-hand .bt-card { transition: none; } }
+</style>
+</head>
+<body>
+<script src="party.js"></script>
+<script src="blufftable.js"></script>
+</body>
+</html>

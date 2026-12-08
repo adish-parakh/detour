@@ -1,0 +1,41 @@
+/* Shared by the group games (party.js): the room line, the lobby and the line under the table. */
+.pt-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; padding: 7px 8px 7px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 14px; font-weight: 600; }
+.pt-bar b { font-family: var(--display); letter-spacing: .12em; }
+
+.pt-lobby { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 14px; }
+.pt-box { display: flex; flex-direction: column; gap: 10px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+.pt-box h2 { margin: 0; font-family: var(--display); font-size: 19px; }
+.pt-box p { margin: 0; color: var(--muted); font-size: 14px; }
+.pt-field { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-weight: 600; font-size: 14px; color: var(--muted); }
+.pt-field input[type="text"], .pt-field select { border: 2px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); padding: 7px 11px; font-weight: 700; }
+.pt-field input[type="text"] { flex: 1 1 140px; min-width: 0; }
+.pt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pt-list li { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 4px 6px 4px 12px; border: 1px solid var(--line); border-radius: 12px; font-weight: 700; }
+.pt-list li span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-list small { flex: none; color: var(--muted); font-weight: 600; }
+.pt-list .ghost { flex: none; padding: 3px 10px; }
+.pt-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pt-code { font-family: var(--display); font-size: 40px; font-weight: 800; letter-spacing: .18em; line-height: 1.1; }
+.pt-link { font-size: 13px; word-break: break-all; color: var(--muted); }
+.pt-note { font-weight: 600; color: var(--ink) !important; }
+.pt-start { align-self: stretch; min-height: 48px; font-size: 17px; }
+.room-code { width: 7.5em; border: 2px solid var(--line); border-radius: 12px; background: var(--bg); padding: 8px 12px; font-family: var(--display); font-size: 20px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
+
+.pt-play, .pt-game { width: 100%; }
+.pt-next { width: 100%; max-width: 640px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; background: var(--card); border: 2px solid var(--accent); border-radius: 16px; }
+.pt-next p { flex: 1 1 200px; margin: 0; font-weight: 600; }
+.pt-next .primary { min-height: 44px; }
+
+/* Other players round a table: one tile each. */
+.pt-others { display: grid; grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); gap: 6px; }
+.pt-seat { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 6px 5px; border-radius: 13px; border: 2px solid transparent; background: rgba(0, 0, 0, .24); }
+.pt-seat.pt-turn { border-color: rgba(255, 255, 255, .85); }
+.pt-seat.pt-win { border-color: #f2c94c; background: rgba(242, 201, 76, .2); }
+.pt-seat.pt-out { opacity: .45; }
+.pt-head { display: flex; align-items: center; justify-content: center; gap: 5px; max-width: 100%; }
+.pt-name { min-width: 0; font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-stack { font-family: var(--display); font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pt-tag { min-height: 17px; max-width: 100%; font-size: 12px; font-weight: 700; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+.pt-win .pt-tag { color: #f7d977; }
+
+.pt-game > p, .pt-game > .lc-row { width: 100%; max-width: 640px; align-self: center; }

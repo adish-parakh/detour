@@ -195,6 +195,64 @@ async function judge(env, body) {
   return { valid: true, name: clean(out.name, 60).replace(/[,;=]/g, ' ').replace(/\s+/g, ' ') || answer, tier, listed: clean(out.listed, 60) };
 }
 
+// ---------- usage check ----------
+// Asks every model the games use for one token and reports whether its key still has allowance.
+// Groq says how much is left in its reply headers; Google only says yes or no (429 when used up).
+const num = (v) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+
+async function probe(env, provider, model, jobs) {
+  const p = PROVIDERS[provider];
+  const out = { provider, model, jobs, state: 'nokey', http: 0, requests: null, tokens: null, retryAfter: null, note: '' };
+  if (!env[p.key]) return out;
+  try {
+    const r = await fetch(p.url, {
+      method: 'POST',
+      signal: AbortSignal.timeout(8000),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[p.key] },
+      body: JSON.stringify({ model, [p.limit]: 1, reasoning_effort: 'low', messages: [{ role: 'user', content: 'Say OK.' }] }),
+    });
+    out.http = r.status;
+    const h = (name) => r.headers.get(name);
+    if (h('x-ratelimit-limit-requests') != null) {
+      out.requests = { limit: num(h('x-ratelimit-limit-requests')), remaining: num(h('x-ratelimit-remaining-requests')), reset: clean(h('x-ratelimit-reset-requests'), 20) };
+    }
+    if (h('x-ratelimit-limit-tokens') != null) {
+      out.tokens = { limit: num(h('x-ratelimit-limit-tokens')), remaining: num(h('x-ratelimit-remaining-tokens')), reset: clean(h('x-ratelimit-reset-tokens'), 20) };
+    }
+    out.retryAfter = num(h('retry-after'));
+    if (r.ok) out.state = 'ok';
+    else {
+      out.state = r.status === 429 ? 'limited' : r.status === 401 || r.status === 403 ? 'badkey' : 'error';
+      // The provider's own explanation, with anything that looks like a key or an id taken out.
+      let msg = '';
+      try { const j = await r.json(); msg = (Array.isArray(j) ? j[0] : j).error.message; } catch (e) { /* no readable reason */ }
+      out.note = clean(msg, 240).replace(/\b(?=[\w-]*\d)[\w-]{16,}\b/g, '…');
+    }
+  } catch (e) {
+    out.state = 'error';
+    out.note = 'No answer from the provider in time.';
+  }
+  return out;
+}
+
+let lastStatus = null;
+async function usage(env) {
+  // Every check spends one request per model, so an answer is reused for two minutes.
+  if (lastStatus && Date.now() - lastStatus.at < 120000) return { ...lastStatus.data, cached: true };
+  const models = new Map();
+  for (const job of Object.keys(CHAIN)) {
+    for (const [provider, model] of CHAIN[job]) {
+      const key = provider + '/' + model;
+      if (!models.has(key)) models.set(key, { provider, model, jobs: [] });
+      models.get(key).jobs.push(job);
+    }
+  }
+  const providers = await Promise.all(Array.from(models.values()).map((m) => probe(env, m.provider, m.model, m.jobs)));
+  const data = { checked: new Date().toISOString(), cached: false, providers };
+  lastStatus = { at: Date.now(), data };
+  return data;
+}
+
 // A light per-visitor brake. It only sees one server's traffic, so it slows abuse rather than stopping it.
 const hits = new Map();
 function tooMany(ip, cost) {
@@ -210,12 +268,17 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
     const allowed = ORIGINS.concat(String(env.ALLOW || '').split(',').map((s) => s.trim()).filter(Boolean));
-    const cors = { 'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0], 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
+    const cors = { 'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0], 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
     const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors } });
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const path = new URL(request.url).pathname.replace(/\/+$/, '');
     if (request.method === 'GET' && path === '') return reply(200, { ok: true, service: 'byway-ai', groq: !!env.GROQ_KEY, gemini: !!env.GEMINI_KEY });
+    if (request.method === 'GET' && path === '/status') {
+      if (!allowed.includes(origin)) return reply(403, { error: 'origin not allowed' });
+      if (tooMany(request.headers.get('CF-Connecting-IP') || 'local', 3)) return reply(429, { error: 'slow down' });
+      return reply(200, await usage(env));
+    }
     if (request.method !== 'POST' || (path !== '/trip' && path !== '/judge')) return reply(404, { error: 'not found' });
     if (!allowed.includes(origin)) return reply(403, { error: 'origin not allowed' });
     if (!env.GROQ_KEY && !env.GEMINI_KEY) return reply(500, { error: 'no key set' });

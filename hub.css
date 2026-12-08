@@ -140,3 +140,6 @@ main { display: block; }
 @media (prefers-reduced-motion: reduce) {
   .game { transition: none; }
 }
+
+.foot p + p { margin-top: 8px; }
+.foot a { color: inherit; font-weight: 600; }
