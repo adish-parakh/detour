@@ -101,6 +101,2180 @@ index 0000000..e58eb5c
 diff --git a/public/favicon.ico b/public/favicon.ico
 index 0048483..5e37c34 100644
 Binary files a/public/favicon.ico and b/public/favicon.ico differ
+diff --git a/scripts/cars/build-openlap-cars.mjs b/scripts/cars/build-openlap-cars.mjs
+new file mode 100644
+index 0000000..12e2279
+--- /dev/null
++++ b/scripts/cars/build-openlap-cars.mjs
+@@ -0,0 +1,661 @@
++/**
++ * Builds Open Lap's own cars from code: three original bodies (a formula car, a GT and a prototype), each a GLB on the
++ * game's generic car rig (src/lib/ported-car-model.ts) driving on one of the game's own vehicle models, packed as the
++ * mod package public/mods/openlap.cars/. The shapes, names and colours are Open Lap's; nothing is copied from a real
++ * car or from another model. Output is dedicated to the public domain (CC0 1.0).
++ *
++ *   node scripts/cars/build-openlap-cars.mjs
++ */
++import { Document, NodeIO } from "@gltf-transform/core";
++import sharp from "sharp";
++import fs from "node:fs";
++import path from "node:path";
++import { fileURLToPath } from "node:url";
++import { Model } from "./openlap-geometry.mjs";
++
++const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
++const PKG_ID = "openlap.cars";
++const OUT = path.join(ROOT, "public/mods", PKG_ID);
++
++const hex = (h) => {
++  const n = parseInt(h.slice(1), 16);
++  const lin = (c) => {
++    const s = c / 255;
++    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
++  };
++  return [lin((n >> 16) & 255), lin((n >> 8) & 255), lin(n & 255)];
++};
++
++/** name -> glTF material settings; `map` materials take a flat colour picture a livery can swap */
++const MATERIALS = {
++  paint: { map: "paint.png", rough: 0.32, metal: 0 },
++  accent_colour: { map: "accent.png", rough: 0.4, metal: 0 },
++  carbon: { color: "#16181b", rough: 0.45, metal: 0.1 },
++  interior_dark: { color: "#0b0c0e", rough: 0.9, metal: 0 },
++  glass: { color: "#0d1418", rough: 0.06, metal: 0, alpha: 0.42 },
++  light_head: { color: "#f4f7ff", rough: 0.2, metal: 0, emissive: "#cfd8ff" },
++  light_tail: { color: "#d01018", rough: 0.3, metal: 0, emissive: "#a00008" },
++  rim_metal: { color: "#9aa0a8", rough: 0.32, metal: 1 },
++  rim_dark: { color: "#1c1d20", rough: 0.4, metal: 0.8 },
++  tyre: { color: "#101010", rough: 0.92, metal: 0 },
++  suit_fabric: { color: "#1a1c22", rough: 0.85, metal: 0 },
++};
++
++const WHEELS = ["LF", "RF", "LR", "RR"];
++
++/** One wheel's tyre and rim in the wheel node's own frame (axle along X); `out`: +1 when the outer face is at +X */
++function buildWheel(m, name, out, radius, halfWidth, rimRadius, rimMaterial) {
++  const hw = halfWidth;
++  const sh = Math.min(0.035, hw * 0.3);
++  const tyre = [
++    [-hw + 0.012, rimRadius - 0.004],
++    [-hw, rimRadius + 0.01],
++    [-hw, radius - sh],
++    [-hw + sh * 0.35, radius - sh * 0.35],
++    [-hw + sh, radius],
++    [hw - sh, radius],
++    [hw - sh * 0.35, radius - sh * 0.35],
++    [hw, radius - sh],
++    [hw, rimRadius + 0.01],
++    [hw - 0.012, rimRadius - 0.004],
++  ];
++  m.latheX(`WHEEL_${name}_TYRE`, "tyre", tyre, 44);
++  const rim = `WHEEL_${name}_RIM`;
++  const face = out * (hw - 0.045);
++  // Barrel, outer lip, a dished face and a dark back so the wheel is not see-through
++  m.latheX(rim, rimMaterial, [
++    [-out * (hw - 0.012), rimRadius],
++    [out * (hw - 0.012), rimRadius],
++    [out * (hw - 0.012), rimRadius - 0.022],
++    [face + out * 0.012, rimRadius - 0.03],
++  ], 36);
++  m.latheX(rim, "interior_dark", [
++    [face - out * 0.03, rimRadius - 0.01],
++    [face - out * 0.03, 0.001],
++  ], 24);
++  m.latheX(rim, rimMaterial, [
++    [face + out * 0.02, 0.075],
++    [face + out * 0.035, 0.05],
++    [face + out * 0.04, 0.001],
++  ], 20);
++  const spokes = 5;
++  for (let i = 0; i < spokes; i++) {
++    for (const split of [-0.11, 0.11]) {
++      const a = (2 * Math.PI * i) / spokes;
++      const a2 = a + split;
++      m.tube(rim, rimMaterial, [
++        [face + out * 0.02, 0.06 * Math.cos(a), 0.06 * Math.sin(a)],
++        [face + out * 0.008, (rimRadius - 0.012) * Math.cos(a2), (rimRadius - 0.012) * Math.sin(a2)],
++      ], [0.02, 0.014], 6);
++    }
++  }
++}
++
++/** The dark inside of a wheel arch: a drum round the wheel, cut off at the floor */
++function archLiner(m, x, z, y, r, xin, xout, floorY) {
++  const verts = [];
++  const tris = [];
++  const seg = 28;
++  const s = Math.sign(x);
++  const cols = [
++    [s * xin, 0.001],
++    [s * xin, r],
++    [s * xout, r],
++  ];
++  for (let k = 0; k < seg; k++) {
++    const a = (2 * Math.PI * k) / seg;
++    for (const [cx, cr] of cols) verts.push([cx, Math.max(floorY, y + cr * Math.cos(a)), z + cr * Math.sin(a)]);
++  }
++  for (let k = 0; k < seg; k++) {
++    const k2 = (k + 1) % seg;
++    for (let i = 0; i < cols.length - 1; i++) {
++      const a = k * cols.length + i;
++      const b = k * cols.length + i + 1;
++      const c = k2 * cols.length + i + 1;
++      const d = k2 * cols.length + i;
++      tris.push([a, b, c], [a, c, d]);
++    }
++  }
++  m.part("BODY", "interior_dark").addSmooth(verts, tris);
++}
++
++function steeringWheel(m, radius, rimMaterial = "interior_dark") {
++  const ring = [];
++  for (let i = 0; i <= 24; i++) {
++    const a = (2 * Math.PI * i) / 24;
++    ring.push([radius * Math.cos(a), radius * Math.sin(a), 0]);
++  }
++  m.tube("STEER", rimMaterial, ring, 0.016, 6);
++  m.tube("STEER", "carbon", [[-radius, 0, 0.005], [radius, 0, 0.005]], 0.014, 5);
++  m.tube("STEER", "carbon", [[0, 0, 0.005], [0, -radius, 0.005]], 0.014, 5);
++  m.box("STEER", "carbon", [-0.05, -0.035, -0.005], [0.05, 0.035, 0.02]);
++}
++
++/* ------------------------------------------------------------------------------------------------------------------ */
++/* Arrow: single-seater on the 2026 formula model (wheelbase 3.382 m)                                                  */
++/* ------------------------------------------------------------------------------------------------------------------ */
++function buildArrow() {
++  const m = new Model();
++  const wb = 3.382;
++  const fz = wb / 2;
++  const rz = -wb / 2;
++  const R = 0.3625;
++  const fx = 0.78;
++  const rx = 0.7305;
++  const hwF = 0.14;
++  const hwR = 0.1875;
++
++  // Tub, nose and engine cover
++  m.loft("BODY", [
++    { z: 2.72, w: 0.055, yb: 0.2, ym: 0.225, yt: 0.25, nt: 2.2, nb: 2.2 },
++    { z: 2.3, w: 0.1, yb: 0.2, ym: 0.26, yt: 0.33, nt: 2.4, nb: 2.4 },
++    { z: fz, w: 0.17, yb: 0.2, ym: 0.36, yt: 0.52, nt: 2.6, nb: 3 },
++    { z: 1.05, w: 0.25, yb: 0.09, ym: 0.34, yt: 0.6, nt: 2.8, nb: 3.5 },
++    { z: 0.55, w: 0.3, yb: 0.06, ym: 0.34, yt: 0.62, nt: 3, nb: 4 },
++    { z: 0.0, w: 0.32, yb: 0.06, ym: 0.34, yt: 0.62, nt: 3, nb: 4 },
++    { z: -0.42, w: 0.3, yb: 0.06, ym: 0.4, yt: 0.95, nt: 2.2, nb: 4 },
++    { z: -0.9, w: 0.26, yb: 0.06, ym: 0.38, yt: 0.9, nt: 2, nb: 4 },
++    { z: -1.5, w: 0.16, yb: 0.08, ym: 0.32, yt: 0.62, nt: 2, nb: 3 },
++    { z: -2.0, w: 0.1, yb: 0.12, ym: 0.26, yt: 0.4, nt: 2, nb: 2.5 },
++    { z: -2.2, w: 0.06, yb: 0.16, ym: 0.24, yt: 0.31, nt: 2, nb: 2 },
++  ], {
++    dz: 0.04,
++    material: (xf, z, top) => (top && Math.abs(xf) < 0.3 && z > -1.9 && z < 2.2 ? "accent_colour" : "paint"),
++    capFront: "paint",
++    capRear: "carbon",
++  });
++  // Cockpit opening and headrest (the game seats its own driver at the cockpit camera)
++  m.ellipsoid("BODY", "interior_dark", [0, 0.615, 0.12], 0.2, 0.035, 0.42);
++  m.box("BODY", "carbon", [-0.11, 0.6, -0.32], [0.11, 0.8, -0.22]);
++  // Halo
++  for (const s of [1, -1]) {
++    m.tube("BODY", "carbon", [
++      [0, 0.6, 0.66], [0, 0.83, 0.5], [s * 0.1, 0.87, 0.36], [s * 0.24, 0.87, 0.1], [s * 0.27, 0.83, -0.2], [s * 0.26, 0.7, -0.42],
++    ], 0.027, 8);
++  }
++  // Sidepods with dark inlets
++  for (const s of [1, -1]) {
++    m.loft("BODY", [
++      { z: 0.52, w: 0.2, yb: 0.16, ym: 0.34, yt: 0.52, cx: 0.52, nt: 3, nb: 3 },
++      { z: 0.1, w: 0.24, yb: 0.1, ym: 0.32, yt: 0.54, cx: 0.52, nt: 3, nb: 3.5 },
++      { z: -0.5, w: 0.24, yb: 0.08, ym: 0.3, yt: 0.5, cx: 0.5, nt: 2.6, nb: 3.5 },
++      { z: -1.1, w: 0.18, yb: 0.08, ym: 0.24, yt: 0.36, cx: 0.4, nt: 2.4, nb: 3 },
++      { z: -1.65, w: 0.06, yb: 0.09, ym: 0.16, yt: 0.22, cx: 0.22, nt: 2, nb: 2 },
++    ], { dz: 0.05, across: 14, mirror: s < 0, material: () => "paint", capFront: "interior_dark", capRear: "paint" });
++  }
++  // Floor and diffuser
++  m.box("BODY", "carbon", [-0.72, 0.035, -1.75], [0.72, 0.06, 1.15]);
++  m.box("BODY", "carbon", [-0.4, 0.035, 1.15], [0.4, 0.06, 1.5]);
++  m.box("BODY", "carbon", [-0.5, 0.06, -2.2], [0.5, 0.2, -1.75], -14);
++  // Front wing: main plane, flap, endplates, pylons
++  m.wing("BODY", "paint", 2.84, 0.11, 0.4, 4, -0.93, 0.93, 0.1);
++  m.wing("BODY", "accent_colour", 2.56, 0.2, 0.26, 16, -0.93, -0.16, 0.1);
++  m.wing("BODY", "accent_colour", 2.56, 0.2, 0.26, 16, 0.16, 0.93, 0.1);
++  for (const s of [1, -1]) {
++    m.box("BODY", "paint", [s * 0.93 - 0.008, 0.06, 2.3], [s * 0.93 + 0.008, 0.34, 2.86]);
++    m.box("BODY", "carbon", [s * 0.07 - 0.008, 0.12, 2.5], [s * 0.07 + 0.008, 0.22, 2.68]);
++  }
++  // Rear wing: main plane, flap, beam wing, endplates, pillar
++  m.wing("BODY", "paint", -1.88, 0.88, 0.36, 10, -0.5, 0.5, 0.11);
++  m.wing("BODY", "accent_colour", -2.2, 0.97, 0.2, 28, -0.5, 0.5, 0.1);
++  m.wing("BODY", "carbon", -2.0, 0.42, 0.2, 8, -0.5, 0.5, 0.1);
++  for (const s of [1, -1]) m.box("BODY", "paint", [s * 0.5 - 0.008, 0.36, -2.42], [s * 0.5 + 0.008, 1.06, -1.84]);
++  m.box("BODY", "carbon", [-0.012, 0.36, -2.18], [0.012, 0.86, -2.0]);
++  m.box("BODY", "light_tail", [-0.04, 0.24, -2.24], [0.04, 0.34, -2.2]);
++  // Suspension arms
++  for (const s of [1, -1]) {
++    for (const [zc, xi, xo] of [[fz, 0.16, fx - hwF - 0.02], [rz, 0.13, rx - hwR - 0.02]]) {
++      for (const y of [0.22, 0.47]) {
++        m.tube("BODY", "carbon", [[s * xi, y + 0.04, zc + 0.3], [s * xo, y, zc]], 0.012, 5);
++        m.tube("BODY", "carbon", [[s * xi, y + 0.04, zc - 0.3], [s * xo, y, zc]], 0.012, 5);
++      }
++      m.tube("BODY", "carbon", [[s * xi, 0.5, zc + 0.05], [s * xo, 0.24, zc]], 0.011, 5);
++    }
++    // Mirrors
++    m.tube("BODY", "carbon", [[s * 0.3, 0.6, 0.48], [s * 0.44, 0.67, 0.5]], 0.01, 5);
++    m.ellipsoid("BODY", "paint", [s * 0.47, 0.68, 0.5], 0.06, 0.035, 0.03, 8);
++  }
++  m.box("BODY", "carbon", [-0.03, 0.95, -0.5], [0.03, 1.0, -0.38]);
++
++  buildWheel(m, "LF", 1, R, hwF, 0.235, "rim_dark");
++  buildWheel(m, "RF", -1, R, hwF, 0.235, "rim_dark");
++  buildWheel(m, "LR", 1, R, hwR, 0.235, "rim_dark");
++  buildWheel(m, "RR", -1, R, hwR, 0.235, "rim_dark");
++  steeringWheel(m, 0.125);
++
++  return {
++    m,
++    extras: {
++      wheelCentres: { WHEEL_LF: [fx, R, fz], WHEEL_RF: [-fx, R, fz], WHEEL_LR: [rx, R, rz], WHEEL_RR: [-rx, R, rz] },
++      tyreRadius: { LF: R, RF: R, LR: R, RR: R },
++      tyreHalfWidth: { LF: hwF, RF: hwF, LR: hwR, RR: hwR },
++      wheelbaseM: wb,
++      trackWidthM: { front: fx * 2, rear: rx * 2 },
++      steer: { pivot: [0, 0.57, 0.42], columnAxis: [0, -0.17, 0.985] },
++      cameras: {
++        cockpit: { pos: [0, 0.79, -0.02], pitchDeg: -4, fov: 62 },
++        tcam: { pos: [0, 1.06, -0.46], pitchDeg: -9, fov: 60 },
++        dash: { pos: [0, 0.7, 0.75], pitchDeg: -3, fov: 60 },
++        bumper: { pos: [0, 0.42, 2.45], pitchDeg: -2, fov: 60 },
++        nearChase: { pos: [0, 1.75, -6.3], pitchDeg: -9, fov: 60 },
++        farChase: { pos: [0, 2.4, -8.6], pitchDeg: -10, fov: 60 },
++      },
++      skinMaps: { paint: "paint.png", accent_colour: "accent.png" },
++    },
++    bodyPlan: [[0, 2.86], [0.93, 2.86], [0.93, 2.3], [0.92, 1.3], [0.76, 0.5], [0.92, -1.3], [0.92, -2.1], [0.5, -2.42], [0, -2.42]],
++  };
++}
++
++/* ------------------------------------------------------------------------------------------------------------------ */
++/* Tempest GT: closed coupé on the GT3 model (wheelbase 2.65 m)                                                        */
++/* ------------------------------------------------------------------------------------------------------------------ */
++function buildTempest() {
++  const m = new Model();
++  const wb = 2.65;
++  const fz = wb / 2;
++  const rz = -wb / 2;
++  const RF = 0.34;
++  const RR = 0.3525;
++  const fx = 0.875;
++  const rx = 0.86;
++  const hwF = 0.1575;
++  const hwR = 0.1625;
++  const xin = 0.66;
++  const arches = [];
++  for (const s of [1, -1]) {
++    arches.push({ x: s, z: fz, y: RF, r: RF + 0.055, xin });
++    arches.push({ x: s, z: rz, y: RR, r: RR + 0.055, xin });
++  }
++
++  m.loft("BODY", [
++    { z: 2.36, w: 0.6, yb: 0.16, ym: 0.3, yt: 0.42, yf: 0.4, nt: 2.4, nb: 2.6 },
++    { z: 2.24, w: 0.86, yb: 0.11, ym: 0.33, yt: 0.52, yf: 0.5, nt: 2.8, nb: 3 },
++    { z: 1.95, w: 0.99, yb: 0.08, ym: 0.4, yt: 0.63, yf: 0.68, nt: 3.4, nb: 4 },
++    { z: fz, w: 1.05, yb: 0.08, ym: 0.44, yt: 0.74, yf: 0.8, nt: 4.6, nb: 5 },
++    { z: 0.72, w: 1.01, yb: 0.08, ym: 0.46, yt: 0.86, yf: 0.82, nt: 3.6, nb: 5 },
++    { z: 0.42, w: 1.0, yb: 0.08, ym: 0.46, yt: 0.9, yf: 0.85, nt: 3.6, nb: 5 },
++    { z: -0.5, w: 1.0, yb: 0.08, ym: 0.46, yt: 0.9, yf: 0.86, nt: 3.6, nb: 5 },
++    { z: -1.0, w: 1.02, yb: 0.08, ym: 0.48, yt: 0.93, yf: 0.9, nt: 3.6, nb: 5 },
++    { z: rz, w: 1.055, yb: 0.08, ym: 0.5, yt: 0.95, yf: 0.93, nt: 4.6, nb: 5 },
++    { z: -1.9, w: 1.0, yb: 0.12, ym: 0.52, yt: 0.93, yf: 0.9, nt: 3.4, nb: 4 },
++    { z: -2.16, w: 0.93, yb: 0.2, ym: 0.54, yt: 0.86, yf: 0.82, nt: 3, nb: 3 },
++    { z: -2.24, w: 0.82, yb: 0.26, ym: 0.54, yt: 0.8, yf: 0.76, nt: 2.6, nb: 2.6 },
++  ], {
++    dz: 0.03,
++    across: 26,
++    arches,
++    fender: [0.45, 0.85],
++    // A centre stripe over the bonnet, and a dark sill
++    material: (xf, z, top) => (top && Math.abs(xf) < 0.16 ? "accent_colour" : !top && Math.abs(xf) > 0.9 && z < 0.9 && z > -0.9 ? "carbon" : "paint"),
++    capFront: "paint",
++    capRear: "paint",
++  });
++  for (const s of [1, -1]) {
++    archLiner(m, s, fz, RF, RF + 0.05, xin - 0.02, 1.0, 0.08);
++    archLiner(m, s, rz, RR, RR + 0.05, xin - 0.02, 1.0, 0.08);
++  }
++  // Cabin: glass with a painted roof and pillars
++  m.loft("BODY", [
++    { z: 0.66, w: 0.7, yb: 0.82, ym: 0.85, yt: 0.88, nt: 3, nb: 3 },
++    { z: 0.2, w: 0.75, yb: 0.82, ym: 0.9, yt: 1.15, nt: 3.2, nb: 3 },
++    { z: -0.25, w: 0.76, yb: 0.82, ym: 0.92, yt: 1.25, nt: 3.4, nb: 3 },
++    { z: -0.8, w: 0.74, yb: 0.82, ym: 0.92, yt: 1.22, nt: 3.2, nb: 3 },
++    { z: -1.4, w: 0.68, yb: 0.84, ym: 0.9, yt: 1.02, nt: 3, nb: 3 },
++    { z: -1.9, w: 0.6, yb: 0.84, ym: 0.87, yt: 0.9, nt: 3, nb: 3 },
++  ], {
++    dz: 0.035,
++    across: 20,
++    material: (xf, z, top) => {
++      if (!top) return null;
++      const ax = Math.abs(xf);
++      if (z < 0.08 && z > -0.95 && ax < 0.66) return ax < 0.16 ? "accent_colour" : "paint"; // roof
++      if (z < -0.28 && z > -0.4) return "paint"; // B pillar
++      if (z < -0.92 && z > -1.06) return "paint"; // C pillar
++      if (z < -1.72) return "paint";
++      if (ax > 0.6 && ax < 0.7 && z < 0.5 && z > -1.0) return "paint"; // roof rail / A pillar
++      return "glass";
++    },
++  });
++  // Inside: a dark tub, a dash and a seat back, so the glass shows a cabin rather than the shell's inside
++  m.box("BODY", "interior_dark", [-0.86, 0.3, -1.55], [0.86, 0.8, 0.5]);
++  m.box("BODY", "interior_dark", [-0.7, 0.8, 0.28], [0.7, 0.9, 0.5]);
++  m.box("BODY", "suit_fabric", [0.22, 0.8, -0.72], [0.58, 1.08, -0.62]);
++  // Aero: splitter, sills, diffuser, rear wing on swan-neck mounts
++  m.box("BODY", "carbon", [-0.94, 0.05, 1.95], [0.94, 0.08, 2.43]);
++  m.box("BODY", "interior_dark", [-0.6, 0.3, -2.25], [0.6, 0.5, -2.2]);
++  m.box("BODY", "carbon", [-0.8, 0.08, -2.26], [0.8, 0.2, -1.85], -8);
++  m.wing("BODY", "carbon", -1.92, 1.24, 0.36, 6, -0.93, 0.93, 0.12);
++  for (const s of [1, -1]) {
++    m.box("BODY", "paint", [s * 0.93 - 0.008, 1.13, -2.32], [s * 0.93 + 0.008, 1.32, -1.9]);
++    m.tube("BODY", "carbon", [[s * 0.45, 0.88, -1.85], [s * 0.45, 1.1, -2.0], [s * 0.45, 1.27, -2.02]], 0.016, 6);
++    // Lights and mirrors
++    m.ellipsoid("BODY", "light_head", [s * 0.72, 0.555, 2.17], 0.15, 0.055, 0.09, 10);
++    m.box("BODY", "light_tail", [s * 0.36, 0.7, -2.235], [s * 0.86, 0.745, -2.2]);
++    m.tube("BODY", "carbon", [[s * 0.82, 0.92, 0.4], [s * 0.99, 0.97, 0.42]], 0.012, 5);
++    m.ellipsoid("BODY", "paint", [s * 1.02, 0.99, 0.42], 0.075, 0.05, 0.04, 8);
++  }
++  m.box("BODY", "interior_dark", [-0.5, 0.17, 2.3], [0.5, 0.33, 2.375]);
++
++  buildWheel(m, "LF", 1, RF, hwF, 0.241, "rim_metal");
++  buildWheel(m, "RF", -1, RF, hwF, 0.241, "rim_metal");
++  buildWheel(m, "LR", 1, RR, hwR, 0.241, "rim_metal");
++  buildWheel(m, "RR", -1, RR, hwR, 0.241, "rim_metal");
++  steeringWheel(m, 0.15);
++
++  return {
++    m,
++    extras: {
++      wheelCentres: { WHEEL_LF: [fx, RF, fz], WHEEL_RF: [-fx, RF, fz], WHEEL_LR: [rx, RR, rz], WHEEL_RR: [-rx, RR, rz] },
++      tyreRadius: { LF: RF, RF, LR: RR, RR },
++      tyreHalfWidth: { LF: hwF, RF: hwF, LR: hwR, RR: hwR },
++      wheelbaseM: wb,
++      trackWidthM: { front: fx * 2, rear: rx * 2 },
++      steer: { pivot: [0.4, 0.8, 0.14], columnAxis: [0, -0.34, 0.94] },
++      cameras: {
++        cockpit: { pos: [0.4, 1.02, -0.42], pitchDeg: -4, fov: 60 },
++        tcam: { pos: [0, 1.3, -0.3], pitchDeg: -7, fov: 58 },
++        dash: { pos: [0.38, 0.95, 0.2], pitchDeg: -3, fov: 58 },
++        bumper: { pos: [0, 0.9, 1.1], pitchDeg: -3, fov: 60 },
++        nearChase: { pos: [0, 1.95, -6.2], pitchDeg: -10, fov: 60 },
++        farChase: { pos: [0, 2.5, -8.4], pitchDeg: -10, fov: 60 },
++      },
++      skinMaps: { paint: "paint.png", accent_colour: "accent.png" },
++    },
++    bodyPlan: [[0, 2.43], [0.9, 2.4], [1.05, 1.9], [1.05, -1.9], [0.93, -2.3], [0, -2.32]],
++  };
++}
++
++/* ------------------------------------------------------------------------------------------------------------------ */
++/* Meridian P1: closed prototype on the LMDh model (wheelbase 3.148 m)                                                 */
++/* ------------------------------------------------------------------------------------------------------------------ */
++function buildMeridian() {
++  const m = new Model();
++  const wb = 3.148;
++  const fz = wb / 2;
++  const rz = -wb / 2;
++  const RF = 0.35056;
++  const RR = 0.3594;
++  const fx = 0.84548;
++  const rx = 0.814565;
++  const hwF = 0.1475;
++  const hwR = 0.179;
++  const xin = 0.6;
++  const arches = [];
++  for (const s of [1, -1]) {
++    arches.push({ x: s, z: fz, y: RF, r: RF + 0.05, xin });
++    arches.push({ x: s, z: rz, y: RR, r: RR + 0.05, xin });
++  }
++
++  m.loft("BODY", [
++    { z: 2.42, w: 0.5, yb: 0.1, ym: 0.15, yt: 0.2, yf: 0.2, nt: 2.4, nb: 2.4 },
++    { z: 2.26, w: 0.9, yb: 0.07, ym: 0.2, yt: 0.27, yf: 0.4, nt: 3, nb: 3 },
++    { z: 2.0, w: 0.99, yb: 0.06, ym: 0.3, yt: 0.31, yf: 0.66, nt: 3.4, nb: 4 },
++    { z: fz, w: 1.02, yb: 0.05, ym: 0.34, yt: 0.36, yf: 0.81, nt: 4.8, nb: 5 },
++    { z: 1.05, w: 1.0, yb: 0.05, ym: 0.34, yt: 0.42, yf: 0.68, nt: 3.6, nb: 5 },
++    { z: 0.45, w: 1.0, yb: 0.05, ym: 0.32, yt: 0.5, yf: 0.5, nt: 3.6, nb: 5 },
++    { z: -0.5, w: 1.0, yb: 0.05, ym: 0.34, yt: 0.6, yf: 0.56, nt: 3.6, nb: 5 },
++    { z: -1.15, w: 1.0, yb: 0.05, ym: 0.36, yt: 0.64, yf: 0.76, nt: 3.6, nb: 5 },
++    { z: rz, w: 1.02, yb: 0.05, ym: 0.38, yt: 0.62, yf: 0.83, nt: 4.8, nb: 5 },
++    { z: -2.05, w: 0.99, yb: 0.08, ym: 0.38, yt: 0.52, yf: 0.7, nt: 3.4, nb: 4 },
++    { z: -2.3, w: 0.94, yb: 0.2, ym: 0.36, yt: 0.42, yf: 0.5, nt: 3, nb: 3 },
++  ], {
++    dz: 0.03,
++    across: 28,
++    arches,
++    fender: [0.52, 0.8],
++    material: (xf, z, top) => (top && Math.abs(xf) < 0.42 && z > 0.9 ? "accent_colour" : !top && Math.abs(xf) > 0.9 && z < 1.0 && z > -1.0 ? "carbon" : "paint"),
++    capFront: "carbon",
++    capRear: "interior_dark",
++  });
++  for (const s of [1, -1]) {
++    archLiner(m, s, fz, RF, RF + 0.045, xin - 0.02, 0.985, 0.05);
++    archLiner(m, s, rz, RR, RR + 0.045, xin - 0.02, 0.985, 0.05);
++  }
++  // Canopy and engine cover
++  m.loft("BODY", [
++    { z: 1.1, w: 0.3, yb: 0.36, ym: 0.4, yt: 0.43, nt: 2.6, nb: 3 },
++    { z: 0.6, w: 0.44, yb: 0.42, ym: 0.6, yt: 0.86, nt: 2.6, nb: 3 },
++    { z: 0.12, w: 0.48, yb: 0.45, ym: 0.66, yt: 1.03, nt: 2.6, nb: 3 },
++    { z: -0.5, w: 0.45, yb: 0.5, ym: 0.7, yt: 1.01, nt: 2.4, nb: 3 },
++    { z: -1.2, w: 0.3, yb: 0.5, ym: 0.68, yt: 0.86, nt: 2.2, nb: 3 },
++    { z: -2.05, w: 0.1, yb: 0.45, ym: 0.56, yt: 0.64, nt: 2, nb: 2 },
++  ], {
++    dz: 0.035,
++    across: 18,
++    material: (xf, z, top) => {
++      if (!top) return null;
++      const ax = Math.abs(xf);
++      if (z > 0.02 && !(z < 0.3 && ax < 0.5)) return ax > 0.93 ? "paint" : "glass";
++      if (z > -0.3 && z <= 0.02 && ax > 0.55 && ax < 0.93) return "glass";
++      return "paint";
++    },
++    capRear: "paint",
++  });
++  m.box("BODY", "interior_dark", [-0.4, 0.3, -0.5], [0.4, 0.6, 0.95]);
++  m.box("BODY", "interior_dark", [-0.4, 0.6, 0.5], [0.4, 0.7, 0.72]);
++  // Fin, roof scoop, rear wing, splitter, diffuser
++  m.extrudeX("BODY", "paint", [[-0.55, 0.95], [-2.3, 1.1], [-2.3, 0.6], [-1.2, 0.84]], -0.012, 0.012);
++  m.ellipsoid("BODY", "interior_dark", [0, 1.02, -0.18], 0.11, 0.06, 0.16, 8);
++  m.wing("BODY", "carbon", -2.08, 1.02, 0.34, 6, -0.96, 0.96, 0.12);
++  for (const s of [1, -1]) {
++    m.box("BODY", "paint", [s * 0.96 - 0.008, 0.5, -2.48], [s * 0.96 + 0.008, 1.1, -2.02]);
++    m.box("BODY", "light_tail", [s * 0.96 - 0.012, 0.56, -2.485], [s * 0.96 + 0.012, 1.0, -2.47]);
++    m.box("BODY", "light_head", [s * 0.74, 0.42, 2.1], [s * 0.86, 0.62, 2.16], 28);
++    m.tube("BODY", "carbon", [[s * 0.47, 0.82, 0.55], [s * 0.62, 0.86, 0.57]], 0.011, 5);
++    m.ellipsoid("BODY", "paint", [s * 0.66, 0.87, 0.57], 0.06, 0.04, 0.035, 8);
++  }
++  m.box("BODY", "carbon", [-0.95, 0.035, 2.0], [0.95, 0.06, 2.46]);
++  m.box("BODY", "carbon", [-0.85, 0.06, -2.4], [0.85, 0.22, -1.95], -12);
++
++  buildWheel(m, "LF", 1, RF, hwF, 0.241, "rim_dark");
++  buildWheel(m, "RF", -1, RF, hwF, 0.241, "rim_dark");
++  buildWheel(m, "LR", 1, RR, hwR, 0.241, "rim_dark");
++  buildWheel(m, "RR", -1, RR, hwR, 0.241, "rim_dark");
++  steeringWheel(m, 0.13);
++
++  return {
++    m,
++    extras: {
++      wheelCentres: { WHEEL_LF: [fx, RF, fz], WHEEL_RF: [-fx, RF, fz], WHEEL_LR: [rx, RR, rz], WHEEL_RR: [-rx, RR, rz] },
++      tyreRadius: { LF: RF, RF, LR: RR, RR },
++      tyreHalfWidth: { LF: hwF, RF: hwF, LR: hwR, RR: hwR },
++      wheelbaseM: wb,
++      trackWidthM: { front: fx * 2, rear: rx * 2 },
++      steer: { pivot: [0.18, 0.66, 0.5], columnAxis: [0, -0.26, 0.966] },
++      cameras: {
++        cockpit: { pos: [0.18, 0.86, 0.06], pitchDeg: -4, fov: 62 },
++        tcam: { pos: [0, 1.1, -0.2], pitchDeg: -8, fov: 58 },
++        dash: { pos: [0.16, 0.8, 0.6], pitchDeg: -3, fov: 60 },
++        bumper: { pos: [0, 0.5, 2.3], pitchDeg: -2, fov: 60 },
++        nearChase: { pos: [0, 1.8, -6.4], pitchDeg: -9, fov: 60 },
++        farChase: { pos: [0, 2.45, -8.6], pitchDeg: -10, fov: 60 },
++      },
++      skinMaps: { paint: "paint.png", accent_colour: "accent.png" },
++    },
++    bodyPlan: [[0, 2.46], [0.9, 2.42], [1.02, 2.0], [1.02, -2.05], [0.96, -2.48], [0, -2.48]],
++  };
++}
++
++/* ------------------------------------------------------------------------------------------------------------------ */
++
++const CARS = [
++  {
++    id: "arrow",
++    build: buildArrow,
++    title: "Open Lap Arrow",
++    sub: "Single-seater · hybrid V6 · active aero",
++    badge: "Open Lap",
++    classId: "f1",
++    year: 2026,
++    physics: "f12026-car",
++    sound: "lc26",
++    skins: [
++      ["signal-red", "Signal Red", "#c8102e", "#f2f2ee"],
++      ["ocean", "Ocean Blue", "#1546c8", "#f2f2ee"],
++      ["lime", "Lime", "#b4dc00", "#15171c"],
++      ["papaya", "Papaya", "#ff6a13", "#15171c"],
++      ["graphite", "Graphite", "#22252b", "#ff6a13"],
++    ],
++  },
++  {
++    id: "tempest-gt",
++    build: buildTempest,
++    title: "Open Lap Tempest GT",
++    sub: "GT coupé · V8 · rear-wheel drive",
++    badge: "Open Lap",
++    classId: "gt3",
++    year: 2026,
++    physics: "amg-gt3",
++    sound: "amg-gt3",
++    skins: [
++      ["racing-green", "Racing Green", "#0e5a3c", "#e8c63a"],
++      ["arctic", "Arctic White", "#eceff1", "#c8102e"],
++      ["sunflower", "Sunflower", "#f2b705", "#15171c"],
++      ["crimson", "Crimson", "#b00f24", "#f2f2ee"],
++      ["midnight", "Midnight Blue", "#10204c", "#4fc3f7"],
++    ],
++  },
++  {
++    id: "meridian-p1",
++    build: buildMeridian,
++    title: "Open Lap Meridian P1",
++    sub: "Prototype · hybrid V8 · rear-wheel drive",
++    badge: "Open Lap",
++    classId: "proto",
++    year: 2026,
++    physics: "lc-lmdh",
++    sound: "lc-lmdh",
++    skins: [
++      ["azure", "Azure", "#0a6fd6", "#f2f2ee"],
++      ["ember", "Ember", "#e2351d", "#f6c21a"],
++      ["pearl", "Pearl", "#eceff1", "#0a6fd6"],
++      ["violet", "Violet", "#5b2bbf", "#c6ff3d"],
++      ["stealth", "Stealth", "#1b1d22", "#c8102e"],
++    ],
++  },
++];
++
++const flatPng = (colour) => sharp({ create: { width: 8, height: 8, channels: 3, background: colour } }).png().toBuffer();
++
++async function writeGlb(file, built, paint, accent) {
++  const doc = new Document();
++  const buffer = doc.createBuffer();
++  const scene = doc.createScene("Scene");
++  const textures = {
++    "paint.png": doc.createTexture("paint").setImage(await flatPng(paint)).setMimeType("image/png").setURI("paint.png"),
++    "accent.png": doc.createTexture("accent").setImage(await flatPng(accent)).setMimeType("image/png").setURI("accent.png"),
++  };
++  const materials = {};
++  const materialOf = (name) => {
++    if (materials[name]) return materials[name];
++    const def = MATERIALS[name];
++    if (!def) throw new Error(`No material ${name}`);
++    const mat = doc.createMaterial(name).setRoughnessFactor(def.rough).setMetallicFactor(def.metal).setDoubleSided(!def.single);
++    if (def.map) mat.setBaseColorTexture(textures[def.map]);
++    else mat.setBaseColorFactor([...hex(def.color), def.alpha ?? 1]);
++    if (def.alpha) mat.setAlphaMode("BLEND");
++    if (def.emissive) mat.setEmissiveFactor(hex(def.emissive));
++    materials[name] = mat;
++    return mat;
++  };
++  const meshNode = (name) => {
++    const parts = built.m.nodes.get(name);
++    const node = doc.createNode(name);
++    if (!parts) return node;
++    const mesh = doc.createMesh(name);
++    for (const [matName, part] of parts) {
++      if (!part.idx.length) continue;
++      const count = part.pos.length / 3;
++      const uv = new Float32Array(count * 2).fill(0.5);
++      const prim = doc
++        .createPrimitive()
++        .setAttribute("POSITION", doc.createAccessor().setType("VEC3").setArray(new Float32Array(part.pos)).setBuffer(buffer))
++        .setAttribute("NORMAL", doc.createAccessor().setType("VEC3").setArray(new Float32Array(part.nrm)).setBuffer(buffer))
++        .setAttribute("TEXCOORD_0", doc.createAccessor().setType("VEC2").setArray(uv).setBuffer(buffer))
++        .setIndices(doc.createAccessor().setType("SCALAR").setArray(count > 65535 ? new Uint32Array(part.idx) : new Uint16Array(part.idx)).setBuffer(buffer))
++        .setMaterial(materialOf(matName));
++      mesh.addPrimitive(prim);
++    }
++    node.setMesh(mesh);
++    return node;
++  };
++
++  const car = doc.createNode("CAR").setExtras(built.extras);
++  scene.addChild(car);
++  car.addChild(meshNode("BODY"));
++  const [, ay, az] = built.extras.steer.columnAxis;
++  const a = Math.atan2(-ay, az);
++  car.addChild(meshNode("STEER").setTranslation(built.extras.steer.pivot).setRotation([Math.sin(a / 2), 0, 0, Math.cos(a / 2)]));
++  for (const w of WHEELS) {
++    const wheel = doc.createNode(`WHEEL_${w}`).setTranslation(built.extras.wheelCentres[`WHEEL_${w}`]);
++    wheel.addChild(meshNode(`WHEEL_${w}_RIM`));
++    wheel.addChild(meshNode(`WHEEL_${w}_TYRE`));
++    car.addChild(wheel);
++  }
++  fs.mkdirSync(path.dirname(file), { recursive: true });
++  await new NodeIO().write(file, doc);
++  let tris = 0;
++  for (const parts of built.m.nodes.values()) for (const p of parts.values()) tris += p.idx.length / 3;
++  return tris;
++}
++
++const LICENSE = `# Open Lap cars licence
++
++The cars in this package (Open Lap Arrow, Open Lap Tempest GT and Open Lap Meridian P1) were made for Open Lap and are
++generated from code by \`scripts/cars/build-openlap-cars.mjs\`. Their shapes, names and colours are Open Lap's own;
++they depict no real car and copy no other model. They drive on LibreCorsa's own vehicle models (the 2026 formula car,
++the GT3 and the LMDh), which are part of the game's AGPL-3.0 code.
++
++The models, colour files and this package's \`mod.json\` are dedicated to the public domain under
++**CC0 1.0 Universal**: https://creativecommons.org/publicdomain/zero/1.0/
++`;
++
++async function main() {
++  const cars = [];
++  for (const def of CARS) {
++    const built = def.build();
++    const dir = `cars/${def.id}`;
++    const [, , paint, accent] = def.skins[0];
++    const tris = await writeGlb(path.join(OUT, dir, `${def.id}.glb`), built, paint, accent);
++    for (const [id, , p, a] of def.skins.slice(1)) {
++      const skinDir = path.join(OUT, dir, "skins", id);
++      fs.mkdirSync(skinDir, { recursive: true });
++      fs.writeFileSync(path.join(skinDir, "paint.png"), await flatPng(p));
++      fs.writeFileSync(path.join(skinDir, "accent.png"), await flatPng(a));
++    }
++    cars.push({
++      id: def.id,
++      title: def.title,
++      sub: def.sub,
++      badge: def.badge,
++      classId: def.classId,
++      year: def.year,
++      physics: def.physics,
++      model: `${dir}/${def.id}.glb`,
++      bodyPlan: built.bodyPlan,
++      sound: { car: def.sound },
++      skins: def.skins.map(([id, name, p, a], i) => ({ id, name, swatch: [p, a], ...(i ? { files: ["paint.png", "accent.png"] } : {}) })),
++    });
++    console.log(`${def.id}: ${tris} triangles, ${(fs.statSync(path.join(OUT, dir, `${def.id}.glb`)).size / 1024).toFixed(0)} kB`);
++  }
++  const manifest = {
++    format: 1,
++    id: PKG_ID,
++    name: "Open Lap cars",
++    version: "1.0.0",
++    description: "Open Lap's own cars, generated from code: a single-seater, a GT coupé and a prototype.",
++    credit: {
++      author: "Open Lap",
++      url: "https://github.com/adish-parakh/detour",
++      license: "CC0 1.0",
++      licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
++      note: "Original models generated by scripts/cars/build-openlap-cars.mjs. See LICENSE.md.",
++    },
++    cars,
++  };
++  fs.writeFileSync(path.join(OUT, "mod.json"), `${JSON.stringify(manifest, null, 2)}\n`);
++  fs.writeFileSync(path.join(OUT, "LICENSE.md"), LICENSE);
++  console.log(`Wrote ${path.relative(ROOT, OUT)}`);
++}
++
++await main();
+diff --git a/scripts/cars/openlap-geometry.mjs b/scripts/cars/openlap-geometry.mjs
+new file mode 100644
+index 0000000..44825d1
+--- /dev/null
++++ b/scripts/cars/openlap-geometry.mjs
+@@ -0,0 +1,406 @@
++/**
++ * Small mesh toolkit for Open Lap's own cars (scripts/cars/build-openlap-cars.mjs): lofted bodies, tubes, boxes,
++ * extrusions and lathes, gathered per material. Model space is the rig's: +X left, +Y up, +Z forward, metres.
++ */
++
++const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
++const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
++const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
++const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
++const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
++const len = (a) => Math.hypot(a[0], a[1], a[2]);
++const norm = (a) => {
++  const l = len(a) || 1;
++  return [a[0] / l, a[1] / l, a[2] / l];
++};
++export const smoothstep = (a, b, x) => {
++  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
++  return t * t * (3 - 2 * t);
++};
++
++/** Monotone cubic interpolation of `ys` over `xs` (ascending) */
++function monotone(xs, ys) {
++  const n = xs.length;
++  const d = [];
++  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
++  const m = new Array(n);
++  m[0] = d[0];
++  m[n - 1] = d[n - 2];
++  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
++  for (let i = 0; i < n - 1; i++) {
++    if (d[i] === 0) {
++      m[i] = 0;
++      m[i + 1] = 0;
++      continue;
++    }
++    const a = m[i] / d[i];
++    const b = m[i + 1] / d[i];
++    const s = a * a + b * b;
++    if (s > 9) {
++      const t = 3 / Math.sqrt(s);
++      m[i] = t * a * d[i];
++      m[i + 1] = t * b * d[i];
++    }
++  }
++  return (x) => {
++    if (x <= xs[0]) return ys[0];
++    if (x >= xs[n - 1]) return ys[n - 1];
++    let i = 0;
++    while (x > xs[i + 1]) i++;
++    const h = xs[i + 1] - xs[i];
++    const t = (x - xs[i]) / h;
++    const t2 = t * t;
++    const t3 = t2 * t;
++    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * m[i + 1];
++  };
++}
++
++/** One material's triangles: `smooth` parts share vertices (averaged normals), the rest are flat */
++class Part {
++  constructor() {
++    this.pos = [];
++    this.nrm = [];
++    this.idx = [];
++  }
++  get count() {
++    return this.pos.length / 3;
++  }
++  /** Adds an indexed patch with normals averaged over its own triangles */
++  addSmooth(verts, tris) {
++    const base = this.count;
++    const n = verts.map(() => [0, 0, 0]);
++    for (const [a, b, c] of tris) {
++      const fn = cross(sub(verts[b], verts[a]), sub(verts[c], verts[a]));
++      for (const i of [a, b, c]) n[i] = add(n[i], fn);
++    }
++    verts.forEach((v, i) => {
++      this.pos.push(...v);
++      this.nrm.push(...norm(n[i]));
++    });
++    for (const t of tris) this.idx.push(base + t[0], base + t[1], base + t[2]);
++  }
++  addFlat(a, b, c) {
++    const base = this.count;
++    const fn = norm(cross(sub(b, a), sub(c, a)));
++    for (const v of [a, b, c]) {
++      this.pos.push(...v);
++      this.nrm.push(...fn);
++    }
++    this.idx.push(base, base + 1, base + 2);
++  }
++}
++
++export class Model {
++  constructor() {
++    /** node name -> material name -> Part */
++    this.nodes = new Map();
++  }
++  part(node, material) {
++    if (!this.nodes.has(node)) this.nodes.set(node, new Map());
++    const m = this.nodes.get(node);
++    if (!m.has(material)) m.set(material, new Part());
++    return m.get(material);
++  }
++
++  /**
++   * A body lofted along Z. Each section: { z, w, yb, ym, yt, yf?, nt?, nb?, cx? }: half width, bottom, the height of
++   * the widest point, top at the centre line, top at the shoulder (fender), the top and bottom corner exponents and a
++   * sideways offset. `material(xf, z, top)` names each quad's material (xf: -1 right … +1 left).
++   */
++  loft(node, sections, opts = {}) {
++    const { dz = 0.03, across = 22, material = () => "paint", arches = [], capFront = null, capRear = null, fender = [0.5, 0.85], mirror = false } = opts;
++    const zs = sections.map((s) => s.z);
++    const order = zs[0] > zs[zs.length - 1] ? [...sections].reverse() : sections;
++    const xs = order.map((s) => s.z);
++    const f = {};
++    for (const key of ["w", "yb", "ym", "yt", "yf", "nt", "nb", "cx"]) {
++      const def = key === "nt" ? 3 : key === "nb" ? 4 : key === "cx" ? 0 : null;
++      f[key] = monotone(xs, order.map((s) => (s[key] ?? (key === "yf" ? s.yt : def))));
++    }
++    const z0 = xs[0];
++    const z1 = xs[xs.length - 1];
++    const rings = Math.max(2, Math.round((z1 - z0) / dz) + 1);
++    const M = across;
++    const ringSize = 2 * M - 2;
++    const verts = [];
++    const meta = [];
++    for (let r = 0; r < rings; r++) {
++      const z = z0 + ((z1 - z0) * r) / (rings - 1);
++      const w = Math.max(1e-4, f.w(z));
++      const yb = f.yb(z);
++      const ym = f.ym(z);
++      const yt = f.yt(z);
++      const yf = f.yf(z);
++      const nt = f.nt(z);
++      const nb = f.nb(z);
++      const cx = f.cx(z) * (mirror ? -1 : 1);
++      for (let k = 0; k < ringSize; k++) {
++        const top = k < M;
++        const i = top ? k : k - M + 1;
++        const c = Math.cos((Math.PI * i) / (M - 1));
++        const xf = top ? c : -c;
++        const ax = Math.abs(xf);
++        let y;
++        if (top) {
++          const crown = yt + (yf - yt) * smoothstep(fender[0], fender[1], ax);
++          y = ym + (crown - ym) * Math.pow(Math.max(0, 1 - Math.pow(ax, nt)), 1 / nt);
++        } else {
++          y = ym - (ym - yb) * Math.pow(Math.max(0, 1 - Math.pow(ax, nb)), 1 / nb);
++        }
++        verts.push([cx + w * xf, y, z]);
++        meta.push({ xf, top, z, snapped: false });
++      }
++    }
++    // Wheel arches: side vertices inside an arch's circle (seen from the side) move out to it
++    for (const a of arches) {
++      verts.forEach((v, i) => {
++        if (Math.abs(v[0]) < a.xin) return;
++        if (Math.sign(v[0]) !== Math.sign(a.x)) return;
++        const dzz = v[2] - a.z;
++        const dy = v[1] - a.y;
++        const d = Math.hypot(dzz, dy);
++        if (d >= a.r) return;
++        meta[i].snapped = true;
++        if (dy < 0) {
++          const half = Math.sqrt(Math.max(0, a.r * a.r - dy * dy));
++          v[2] = a.z + (dzz >= 0 ? half : -half);
++        } else if (d < 1e-6) {
++          v[1] = a.y + a.r;
++        } else {
++          v[2] = a.z + (dzz / d) * a.r;
++          v[1] = a.y + (dy / d) * a.r;
++        }
++      });
++    }
++    const groups = new Map();
++    for (let r = 0; r < rings - 1; r++) {
++      for (let k = 0; k < ringSize; k++) {
++        const k2 = (k + 1) % ringSize;
++        const a = r * ringSize + k;
++        const b = r * ringSize + k2;
++        const c = (r + 1) * ringSize + k2;
++        const d = (r + 1) * ringSize + k;
++        if (meta[a].snapped && meta[b].snapped && meta[c].snapped && meta[d].snapped) continue;
++        const xf = (meta[a].xf + meta[b].xf) / 2;
++        const top = k < M - 1;
++        const zq = (meta[a].z + meta[d].z) / 2;
++        const mat = material(xf, zq, top);
++        if (!mat) continue;
++        if (!groups.has(mat)) groups.set(mat, []);
++        // Outward for a ring that runs left -> over the top -> right -> under, with z rising
++        groups.get(mat).push([a, d, c], [a, c, b]);
++      }
++    }
++    for (const [mat, tris] of groups) {
++      // Only the vertices the group uses
++      const map = new Map();
++      const vs = [];
++      const out = tris.map((t) =>
++        t.map((i) => {
++          if (!map.has(i)) {
++            map.set(i, vs.length);
++            vs.push(verts[i]);
++          }
++          return map.get(i);
++        })
++      );
++      this.part(node, mat).addSmooth(vs, out);
++    }
++    const cap = (r, mat, flip) => {
++      if (!mat) return;
++      const ring = [];
++      for (let k = 0; k < ringSize; k++) ring.push(verts[r * ringSize + k]);
++      const centre = mul(ring.reduce((s, v) => add(s, v), [0, 0, 0]), 1 / ringSize);
++      const p = this.part(node, mat);
++      for (let k = 0; k < ringSize; k++) {
++        const a = ring[k];
++        const b = ring[(k + 1) % ringSize];
++        if (flip) p.addFlat(centre, a, b);
++        else p.addFlat(centre, b, a);
++      }
++    };
++    // rings[0] is the rearmost
++    cap(0, capRear, true);
++    cap(rings - 1, capFront, false);
++  }
++
++  /** An axis-aligned box from `min` to `max`, optionally pitched about X by `pitchDeg` around its centre */
++  box(node, material, min, max, pitchDeg = 0) {
++    const c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
++    const a = (pitchDeg * Math.PI) / 180;
++    const rot = (v) => {
++      const y = v[1] - c[1];
++      const z = v[2] - c[2];
++      return [v[0], c[1] + y * Math.cos(a) - z * Math.sin(a), c[2] + y * Math.sin(a) + z * Math.cos(a)];
++    };
++    const p = (i, j, k) => rot([i ? max[0] : min[0], j ? max[1] : min[1], k ? max[2] : min[2]]);
++    const quad = (a1, b1, c1, d1) => {
++      const part = this.part(node, material);
++      part.addFlat(a1, b1, c1);
++      part.addFlat(a1, c1, d1);
++    };
++    quad(p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1)); // +X
++    quad(p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0)); // -X
++    quad(p(0, 1, 0), p(0, 1, 1), p(1, 1, 1), p(1, 1, 0)); // +Y
++    quad(p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1)); // -Y
++    quad(p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)); // +Z
++    quad(p(0, 0, 0), p(0, 1, 0), p(1, 1, 0), p(1, 0, 0)); // -Z
++  }
++
++  /** A closed (z, y) outline extruded along X from x0 to x1: smooth round the outline, flat ends. Outline convex-ish */
++  extrudeX(node, material, outline, x0, x1) {
++    const n = outline.length;
++    // Signed area in (z, y): positive = counter-clockwise seen from +X looking at -X... make it consistent
++    let area = 0;
++    for (let i = 0; i < n; i++) {
++      const [za, ya] = outline[i];
++      const [zb, yb] = outline[(i + 1) % n];
++      area += za * yb - zb * ya;
++    }
++    const pts = area > 0 ? outline : [...outline].reverse();
++    const lo = Math.min(x0, x1);
++    const hi = Math.max(x0, x1);
++    const verts = [];
++    for (const [z, y] of pts) verts.push([lo, y, z]);
++    for (const [z, y] of pts) verts.push([hi, y, z]);
++    const tris = [];
++    for (let i = 0; i < n; i++) {
++      const j = (i + 1) % n;
++      tris.push([i, j, n + j], [i, n + j, n + i]);
++    }
++    const part = this.part(node, material);
++    part.addSmooth(verts, tris);
++    const cz = pts.reduce((s, p) => s + p[0], 0) / n;
++    const cy = pts.reduce((s, p) => s + p[1], 0) / n;
++    for (let i = 0; i < n; i++) {
++      const j = (i + 1) % n;
++      part.addFlat([hi, cy, cz], [hi, pts[i][1], pts[i][0]], [hi, pts[j][1], pts[j][0]]);
++      part.addFlat([lo, cy, cz], [lo, pts[j][1], pts[j][0]], [lo, pts[i][1], pts[i][0]]);
++    }
++  }
++
++  /** A wing section: `chord` long, its leading edge at (z, y), nose-down by `aoaDeg`, spanning x0..x1 */
++  wing(node, material, z, y, chord, aoaDeg, x0, x1, thickness = 0.12) {
++    const pts = [];
++    const N = 10;
++    const a = (aoaDeg * Math.PI) / 180;
++    const prof = (t) => 5 * thickness * chord * (0.2969 * Math.sqrt(t) - 0.126 * t - 0.3516 * t * t + 0.2843 * t ** 3 - 0.1036 * t ** 4);
++    const place = (t, h) => {
++      const dzz = -t * chord;
++      return [z + dzz * Math.cos(a) - h * Math.sin(a), y + dzz * Math.sin(a) * -1 + h * Math.cos(a)];
++    };
++    for (let i = 0; i <= N; i++) pts.push(place((i / N) ** 1.6, prof((i / N) ** 1.6) * 0.4));
++    for (let i = N - 1; i >= 1; i--) pts.push(place((i / N) ** 1.6, -prof((i / N) ** 1.6)));
++    this.extrudeX(node, material, pts, x0, x1);
++  }
++
++  /** A round tube along `path` (points), closed at both ends */
++  tube(node, material, path, radius, sides = 8) {
++    const verts = [];
++    const tris = [];
++    let prevN = null;
++    for (let i = 0; i < path.length; i++) {
++      const t = norm(sub(path[Math.min(i + 1, path.length - 1)], path[Math.max(i - 1, 0)]));
++      let n = prevN ? sub(prevN, mul(t, dot(prevN, t))) : cross(t, Math.abs(t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]);
++      n = norm(n);
++      prevN = n;
++      const b = cross(t, n);
++      const r = Array.isArray(radius) ? radius[i] : radius;
++      for (let k = 0; k < sides; k++) {
++        const a = (2 * Math.PI * k) / sides;
++        verts.push(add(path[i], add(mul(n, Math.cos(a) * r), mul(b, Math.sin(a) * r))));
++      }
++    }
++    for (let i = 0; i < path.length - 1; i++) {
++      for (let k = 0; k < sides; k++) {
++        const k2 = (k + 1) % sides;
++        const a = i * sides + k;
++        const b = i * sides + k2;
++        const c = (i + 1) * sides + k2;
++        const d = (i + 1) * sides + k;
++        tris.push([a, b, c], [a, c, d]);
++      }
++    }
++    const part = this.part(node, material);
++    part.addSmooth(verts, tris);
++    const last = (path.length - 1) * sides;
++    for (let k = 1; k < sides - 1; k++) {
++      part.addFlat(verts[0], verts[k + 1], verts[k]);
++      part.addFlat(verts[last], verts[last + k], verts[last + k + 1]);
++    }
++  }
++
++  ellipsoid(node, material, c, rx, ry, rz, seg = 14) {
++    const verts = [];
++    const tris = [];
++    const rows = seg;
++    const cols = seg * 2;
++    for (let i = 0; i <= rows; i++) {
++      const v = (Math.PI * i) / rows;
++      for (let j = 0; j < cols; j++) {
++        const u = (2 * Math.PI * j) / cols;
++        verts.push([c[0] + rx * Math.sin(v) * Math.cos(u), c[1] + ry * Math.cos(v), c[2] + rz * Math.sin(v) * Math.sin(u)]);
++      }
++    }
++    for (let i = 0; i < rows; i++) {
++      for (let j = 0; j < cols; j++) {
++        const j2 = (j + 1) % cols;
++        const a = i * cols + j;
++        const b = i * cols + j2;
++        const c2 = (i + 1) * cols + j2;
++        const d = (i + 1) * cols + j;
++        tris.push([a, b, c2], [a, c2, d]);
++      }
++    }
++    this.part(node, material).addSmooth(verts, tris);
++  }
++
++  /** A solid of revolution about X through the origin of `node`: `profile` is (x, radius) pairs, outside first */
++  latheX(node, material, profile, seg = 40, offset = [0, 0, 0]) {
++    const verts = [];
++    const tris = [];
++    const n = profile.length;
++    for (let s = 0; s < seg; s++) {
++      const a = (2 * Math.PI * s) / seg;
++      for (const [x, r] of profile) verts.push([offset[0] + x, offset[1] + r * Math.cos(a), offset[2] + r * Math.sin(a)]);
++    }
++    for (let s = 0; s < seg; s++) {
++      const s2 = (s + 1) % seg;
++      for (let i = 0; i < n - 1; i++) {
++        const a = s * n + i;
++        const b = s * n + i + 1;
++        const c = s2 * n + i + 1;
++        const d = s2 * n + i;
++        tris.push([a, b, c], [a, c, d]);
++      }
++    }
++    this.part(node, material).addSmooth(verts, tris);
++  }
++
++  /** Flips every part of a node whose triangles face inwards, judged against the node's own centre line */
++  orient(node, centre) {
++    for (const part of this.nodes.get(node)?.values() ?? []) orientPart(part, centre);
++  }
++}
++
++/** Makes a closed patch face away from `centre(v)` on balance */
++export function orientPart(part, centre) {
++  let s = 0;
++  for (let i = 0; i < part.idx.length; i += 3) {
++    const v = (k) => [part.pos[part.idx[i + k] * 3], part.pos[part.idx[i + k] * 3 + 1], part.pos[part.idx[i + k] * 3 + 2]];
++    const a = v(0);
++    const b = v(1);
++    const c = v(2);
++    const fn = cross(sub(b, a), sub(c, a));
++    const mid = mul(add(add(a, b), c), 1 / 3);
++    s += dot(fn, sub(mid, centre(mid)));
++  }
++  if (s < 0) {
++    for (let i = 0; i < part.idx.length; i += 3) {
++      const t = part.idx[i + 1];
++      part.idx[i + 1] = part.idx[i + 2];
++      part.idx[i + 2] = t;
++    }
++    for (let i = 0; i < part.nrm.length; i++) part.nrm[i] = -part.nrm[i];
++  }
++}
+diff --git a/scripts/tracks/build-openlap-circuits.ts b/scripts/tracks/build-openlap-circuits.ts
+new file mode 100644
+index 0000000..c381dc8
+--- /dev/null
++++ b/scripts/tracks/build-openlap-circuits.ts
+@@ -0,0 +1,972 @@
++/**
++ * Generates Open Lap's own flat circuits (`public/tracks/<id>/track_data.json`) and their CC0 1.0 licence files.
++ * A generalised copy of `scripts/tracks/build-test-pad.ts`: each circuit is a blueprint of straights and turns on the
++ * plane y = 0. Two straights of each blueprint (`solve: true`, on different headings) are solved for so the loop
++ * closes exactly, then the whole loop is scaled by a fraction of a percent so the lap is a multiple of the 5 m sample
++ * spacing. No 3D mesh URL is emitted; the simulator renders each circuit with the procedural stand-in.
++ *
++ * The layouts and names are invented for Open Lap and are not modelled on any real circuit.
++ *
++ *   npx tsx scripts/tracks/build-openlap-circuits.ts [--svg <dir>] [--dry]
++ */
++import { mkdirSync, writeFileSync } from "node:fs";
++import path from "node:path";
++
++const ROOT = path.resolve(__dirname, "../..");
++const OUT_ROOT = path.join(ROOT, "public/tracks");
++const SAMPLE_SPACING_M = 5;
++const LAT_PROFILE_OFFSETS = [-12, -8, -5, -2.5, 0, 2.5, 5, 8, 12];
++/** The game's default grid (`DEFAULT_GRID_SLOTS` in src/lib/net/grid-slots.ts), so the circuits need no entry there */
++const GRID_SLOTS = 20;
++const GRID_SPACING_M = 8;
++const GRID_POLE_BACK_M = 6;
++const GRID_LATERAL_M = 2.8;
++/** Barrier distance beyond the road edge on straights and the outside of corners (m) */
++const WALL_MARGIN_M = 12.5;
++/** Least distance between two stretches of road that are not neighbours along the lap (m) */
++const MIN_CLEARANCE_M = 45;
++
++const DEG = Math.PI / 180;
++const round = (n: number, dp = 3): number => {
++  const f = 10 ** dp;
++  const v = Math.round(n * f) / f;
++  return Object.is(v, -0) ? 0 : v;
++};
++
++interface StraightDef {
++  kind: "straight";
++  /** Length (m); for a `solve` straight the least length it may come out at */
++  len: number;
++  /** One of the two straights whose length is solved for so the loop closes */
++  solve?: boolean;
++}
++interface TurnDef {
++  kind: "turn";
++  name: string;
++  /** Turns of one complex share this name; absent: the turn's own */
++  complex?: string;
++  radiusM: number;
++  /** Signed angle in degrees (+ right, - left) */
++  angleDeg: number;
++  /** Raised-cosine curvature ramp length at entry and exit (m) */
++  rampM: number;
++}
++type SegmentDef = StraightDef | TurnDef;
++
++const S = (len: number): StraightDef => ({ kind: "straight", len });
++const SOLVE = (minLen: number): StraightDef => ({ kind: "straight", len: minLen, solve: true });
++const T = (name: string, angleDeg: number, radiusM: number, rampM: number, complex?: string): TurnDef => ({
++  kind: "turn",
++  name,
++  complex,
++  radiusM,
++  angleDeg,
++  rampM,
++});
++
++interface CircuitDef {
++  id: string;
++  name: string;
++  /** The registry's `layout` and `city` */
++  layout: string;
++  city: string;
++  type?: "oval";
++  /** One sentence on the layout, after the length */
++  blurb: string;
++  roadWidthM: number;
++  /**
++   * The blueprint. It starts with the start/finish straight, heading East (+X); positive turns rotate right, toward
++   * South (+Z). The turn angles sum to +360 (clockwise) or -360 degrees (anticlockwise).
++   */
++  segments: SegmentDef[];
++  /** Start/finish line: metres along the first straight (the grid's 158 m sit behind it) */
++  startOffsetM: number;
++  /** Sector 2 begins 25 m after this turn's exit, sector 3 after that one's (turn numbers) */
++  sectorAfterTurns: [number, number];
++}
++
++/**
++ * The circuits. Headings in the comments are degrees clockwise from East, as the blueprint turns.
++ */
++const CIRCUITS: CircuitDef[] = [
++  {
++    id: "brindle_speedway",
++    name: "Brindle Speedway",
++    layout: "Oval",
++    city: "Speedway",
++    type: "oval",
++    blurb: "a flat four-turn oval, two long straights joined by wide-radius left-handers taken near flat out.",
++    roadWidthM: 16,
++    startOffsetM: 260,
++    sectorAfterTurns: [2, 3],
++    segments: [
++      SOLVE(450),
++      T("North Banking One", -90, 165, 60, "North Turn"),
++      S(90),
++      T("North Banking Two", -90, 165, 60, "North Turn"),
++      S(500),
++      T("South Banking One", -90, 150, 55, "South Turn"),
++      SOLVE(40),
++      T("South Banking Two", -90, 150, 55, "South Turn"),
++    ],
++  },
++  {
++    id: "copperknot",
++    name: "Copperknot Circuit",
++    layout: "Club circuit",
++    city: "Club Circuit",
++    blurb: "a tight technical lap of hairpins and short squirts.",
++    roadWidthM: 14,
++    startOffsetM: 200,
++    sectorAfterTurns: [4, 9],
++    segments: [
++      SOLVE(360),
++      T("Anvil", 95, 40, 16),
++      S(110),
++      T("Tongs", -60, 45, 16),
++      S(70),
++      T("Crucible Hairpin", 145, 24, 14),
++      S(160),
++      T("Bellows", -90, 32, 14),
++      S(90),
++      T("Ingot", -100, 30, 14),
++      S(120),
++      T("Rivet", 130, 26, 14),
++      S(80),
++      T("Quench", 60, 60, 18),
++      S(130),
++      T("Flux Right", 45, 40, 14, "Flux Chicane"),
++      S(60),
++      T("Flux Left", -45, 40, 14, "Flux Chicane"),
++      S(120),
++      T("Smithy", 90, 38, 16),
++      S(110),
++      T("Tuyere", 50, 45, 14, "The Forge"),
++      S(60),
++      T("Forge", -100, 30, 14, "The Forge"),
++      S(60),
++      T("Slag", 50, 45, 14, "The Forge"),
++      SOLVE(60),
++      T("Hammerfall", 90, 42, 16),
++    ],
++  },
++  {
++    id: "windrow_park",
++    name: "Windrow Park",
++    layout: "Parkland course",
++    city: "Parkland Course",
++    blurb: "a fast, flowing lap of long sweepers with only one real braking zone.",
++    roadWidthM: 14,
++    startOffsetM: 230,
++    sectorAfterTurns: [4, 7],
++    segments: [
++      SOLVE(450),
++      T("Haymaker", -70, 120, 35),
++      S(150),
++      T("Swathe", 40, 150, 35),
++      S(120),
++      T("Long Barn", -110, 90, 30),
++      S(200),
++      T("Stook", 50, 130, 35),
++      S(100),
++      T("Gleaners", -90, 100, 30),
++      S(250),
++      T("Tedder Left", -45, 160, 35, "The Tedders"),
++      S(120),
++      T("Tedder Right", 45, 140, 35, "The Tedders"),
++      S(150),
++      T("Scythe", -90, 80, 28),
++      S(150),
++      T("Furrow", -55, 110, 30),
++      S(140),
++      T("Harrow", 55, 100, 30),
++      SOLVE(100),
++      T("Stubble", -90, 70, 26),
++    ],
++  },
++  {
++    id: "halcyon_ring",
++    name: "Halcyon Ring",
++    layout: "Grand Prix circuit",
++    city: "Grand Prix Circuit",
++    blurb: "a long main straight into a heavy stop, esses, a chicane and two hairpins.",
++    roadWidthM: 14,
++    startOffsetM: 260,
++    sectorAfterTurns: [4, 9],
++    segments: [
++      SOLVE(700),
++      T("Kingfisher", 120, 28, 14),
++      S(120),
++      T("Reedbed", -60, 45, 16),
++      S(150),
++      T("Heron", 60, 90, 24),
++      S(400),
++      T("Driftwood Hairpin", 150, 24, 14),
++      S(200),
++      T("Sluice", -90, 40, 16),
++      S(200),
++      T("Esses One", -35, 70, 18, "Marsh Esses"),
++      S(25),
++      T("Esses Two", 70, 70, 18, "Marsh Esses"),
++      S(25),
++      T("Esses Three", -35, 70, 18, "Marsh Esses"),
++      S(350),
++      T("Teal", -90, 45, 16),
++      S(400),
++      T("Weir Hairpin", 180, 32, 16),
++      S(330),
++      T("Osier", -45, 120, 30, "Willow Sweep"),
++      S(100),
++      T("Willow", 90, 85, 26, "Willow Sweep"),
++      S(100),
++      T("Sedge", -45, 120, 30, "Willow Sweep"),
++      SOLVE(80),
++      T("Halcyon", 90, 50, 18),
++    ],
++  },
++];
++
++interface TracePoint {
++  s: number;
++  x: number;
++  z: number;
++  theta: number;
++  k: number;
++  turn: number;
++}
++
++interface TurnSpan {
++  seg: TurnDef;
++  number: number;
++  startS: number;
++  endS: number;
++  apexS: number;
++}
++
++/**
++ * Integrates a blueprint using fine RK4 steps (0.1 m) with raised-cosine curvature ramps on every turn so heading
++ * and curvature are C1 continuous. Returns the trace, total length, end coordinates, and per-turn s ranges.
++ */
++function integrateBlueprint(segments: SegmentDef[], lengths: number[]) {
++  const stepTarget = 0.1;
++  let s = 0;
++  let x = 0;
++  let z = 0;
++  let theta = 0;
++  let turnNo = 0;
++  const pts: TracePoint[] = [{ s: 0, x: 0, z: 0, theta: 0, k: 0, turn: 0 }];
++  const turns: TurnSpan[] = [];
++  /** Heading on entry to each segment */
++  const headings: number[] = [];
++
++  segments.forEach((seg, idx) => {
++    headings.push(theta);
++    if (seg.kind === "straight") {
++      const len = lengths[idx];
++      if (len <= 0) return;
++      const n = Math.max(1, Math.round(len / stepTarget));
++      const ds = len / n;
++      const cx = Math.cos(theta);
++      const cz = Math.sin(theta);
++      for (let i = 0; i < n; i++) {
++        s += ds;
++        x += cx * ds;
++        z += cz * ds;
++        pts.push({ s, x, z, theta, k: 0, turn: 0 });
++      }
++    } else {
++      turnNo++;
++      const sign = Math.sign(seg.angleDeg);
++      const totalAngle = Math.abs(seg.angleDeg) * DEG;
++      const kMax = 1 / seg.radiusM;
++      const coreLen = totalAngle / kMax - seg.rampM;
++      if (coreLen < 0) {
++        throw new Error(`Turn ${turnNo} rampM (${seg.rampM}) exceeds arc length (${(totalAngle / kMax).toFixed(1)})`);
++      }
++      const segLen = coreLen + 2 * seg.rampM;
++      const startS = s;
++      const n = Math.max(4, Math.round(segLen / stepTarget));
++      const ds = segLen / n;
++      const kAt = (u: number): number => {
++        if (u <= 0 || u >= segLen) return 0;
++        if (u < seg.rampM) return sign * kMax * 0.5 * (1 - Math.cos((Math.PI * u) / seg.rampM));
++        if (u > segLen - seg.rampM) return sign * kMax * 0.5 * (1 - Math.cos((Math.PI * (segLen - u)) / seg.rampM));
++        return sign * kMax;
++      };
++      const theta0 = theta;
++      for (let i = 0; i < n; i++) {
++        const u0 = i * ds;
++        const uMid = u0 + 0.5 * ds;
++        const u1 = u0 + ds;
++        const k0 = kAt(u0);
++        const km = kAt(uMid);
++        const k1 = kAt(u1);
++        // RK4 integration of (x', z', theta') = (cos theta, sin theta, k(u))
++        const th1 = theta;
++        const th2 = theta + 0.5 * ds * k0;
++        const th3 = theta + 0.5 * ds * km;
++        const th4 = theta + ds * km;
++        x += (ds / 6) * (Math.cos(th1) + 2 * Math.cos(th2) + 2 * Math.cos(th3) + Math.cos(th4));
++        z += (ds / 6) * (Math.sin(th1) + 2 * Math.sin(th2) + 2 * Math.sin(th3) + Math.sin(th4));
++        theta += (ds / 6) * (k0 + 4 * km + k1);
++        s += ds;
++        pts.push({ s, x, z, theta, k: k1, turn: turnNo });
++      }
++      // Lock exact heading after the turn so floating-point integration drift cannot accumulate
++      theta = theta0 + sign * totalAngle;
++      turns.push({ seg, number: turnNo, startS, endS: s, apexS: startS + segLen * 0.5 });
++    }
++  });
++
++  return { pts, turns, totalLen: s, endX: x, endZ: z, endTheta: theta, headings };
++}
++
++/** Solves the two `solve` straights for an exactly closed loop, then scales the lap to a multiple of the spacing */
++function buildClosedLoop(def: CircuitDef) {
++  const segs = def.segments;
++  if (segs[0].kind !== "straight") throw new Error(`${def.id}: the blueprint must start with the start/finish straight`);
++  const solveIdx = segs.flatMap((s, i) => (s.kind === "straight" && s.solve ? [i] : []));
++  if (solveIdx.length !== 2) throw new Error(`${def.id}: exactly two straights must be marked solve`);
++  const sumDeg = segs.reduce((a, s) => a + (s.kind === "turn" ? s.angleDeg : 0), 0);
++  if (Math.abs(Math.abs(sumDeg) - 360) > 1e-9) throw new Error(`${def.id}: turn angles sum to ${sumDeg}, not ±360`);
++
++  const lengths = segs.map((s, i) => (s.kind === "straight" && !solveIdx.includes(i) ? s.len : 0));
++  const probe = integrateBlueprint(segs, lengths);
++  // a·u1 + b·u2 = -(endX, endZ), u the unit headings of the two solved straights
++  const [i1, i2] = solveIdx;
++  const u1 = [Math.cos(probe.headings[i1]), Math.sin(probe.headings[i1])];
++  const u2 = [Math.cos(probe.headings[i2]), Math.sin(probe.headings[i2])];
++  const det = u1[0] * u2[1] - u1[1] * u2[0];
++  if (Math.abs(det) < 0.05) throw new Error(`${def.id}: the two solved straights are (nearly) parallel`);
++  const a = (-probe.endX * u2[1] + probe.endZ * u2[0]) / det;
++  const b = (-u1[0] * probe.endZ + u1[1] * probe.endX) / det;
++  const min1 = (segs[i1] as StraightDef).len;
++  const min2 = (segs[i2] as StraightDef).len;
++  if (a < min1 || b < min2) {
++    throw new Error(`${def.id}: solved straights too short: ${a.toFixed(1)} m (min ${min1}), ${b.toFixed(1)} m (min ${min2})`);
++  }
++  lengths[i1] = a;
++  lengths[i2] = b;
++  const closed = integrateBlueprint(segs, lengths);
++  const closureErr = Math.hypot(closed.endX, closed.endZ);
++  if (closureErr > 1e-3) throw new Error(`${def.id}: loop did not close cleanly: error=${closureErr}`);
++
++  const lengthM = Math.round(closed.totalLen / SAMPLE_SPACING_M) * SAMPLE_SPACING_M;
++  const numSamples = lengthM / SAMPLE_SPACING_M;
++  const scale = lengthM / closed.totalLen;
++  const mainLen = lengths[0] * scale;
++  const startOffsetM = def.startOffsetM;
++  const gridSpan = GRID_POLE_BACK_M + (GRID_SLOTS - 1) * GRID_SPACING_M;
++  if (startOffsetM < gridSpan + 12) throw new Error(`${def.id}: start line too close to the last corner for the grid`);
++  if (mainLen - startOffsetM < 120) {
++    throw new Error(`${def.id}: start straight (${mainLen.toFixed(1)} m) too short for the grid and a run to Turn 1`);
++  }
++
++  const sampleAtRawS = (rawS: number): TracePoint => {
++    const wrapped = ((rawS % closed.totalLen) + closed.totalLen) % closed.totalLen;
++    const pts = closed.pts;
++    let lo = 0;
++    let hi = pts.length - 1;
++    while (hi - lo > 1) {
++      const mid = (lo + hi) >> 1;
++      if (pts[mid].s <= wrapped) lo = mid;
++      else hi = mid;
++    }
++    const p0 = pts[lo];
++    const p1 = pts[hi];
++    const span = Math.max(1e-9, p1.s - p0.s);
++    const t = Math.min(1, Math.max(0, (wrapped - p0.s) / span));
++    return {
++      s: wrapped,
++      x: p0.x + (p1.x - p0.x) * t,
++      z: p0.z + (p1.z - p0.z) * t,
++      theta: p0.theta + (p1.theta - p0.theta) * t,
++      k: p0.k + (p1.k - p0.k) * t,
++      turn: t < 0.5 ? p0.turn : p1.turn,
++    };
++  };
++
++  const origin = sampleAtRawS(startOffsetM / scale);
++  const samples: Sample[] = [];
++  for (let i = 0; i < numSamples; i++) {
++    const sM = i * SAMPLE_SPACING_M;
++    const pt = sampleAtRawS((startOffsetM + sM) / scale);
++    const tx = Math.cos(pt.theta);
++    const tz = Math.sin(pt.theta);
++    samples.push({
++      s: sM,
++      x: (pt.x - origin.x) * scale,
++      z: (pt.z - origin.z) * scale,
++      tx,
++      tz,
++      // Horizontal right vector = (-tz, tx)
++      rx: -tz,
++      rz: tx,
++      k: pt.k / scale,
++      turn: pt.turn,
++    });
++  }
++
++  const wrapS = (v: number) => ((v % lengthM) + lengthM) % lengthM;
++  const turns = closed.turns.map((t) => ({
++    ...t,
++    scaledRadiusM: t.seg.radiusM * scale,
++    startS: wrapS(t.startS * scale - startOffsetM),
++    endS: wrapS(t.endS * scale - startOffsetM),
++    apexS: wrapS(t.apexS * scale - startOffsetM),
++  }));
++
++  // Least clearance between stretches that are not neighbours along the lap (>= 90 m apart along it)
++  let minGapM = Infinity;
++  for (let i = 0; i < numSamples; i++) {
++    for (let j = i + 1; j < numSamples; j++) {
++      const dsLap = Math.min((j - i) * SAMPLE_SPACING_M, lengthM - (j - i) * SAMPLE_SPACING_M);
++      if (dsLap < 90) continue;
++      const d = Math.hypot(samples[i].x - samples[j].x, samples[i].z - samples[j].z);
++      if (d < minGapM) minGapM = d;
++    }
++  }
++  if (minGapM < MIN_CLEARANCE_M) {
++    throw new Error(`${def.id}: track stretches pass too close to each other: minGap=${minGapM.toFixed(1)} m`);
++  }
++
++  return { samples, turns, lengthM, numSamples, mainLen, solved: [a * scale, b * scale], minGapM, clockwise: sumDeg > 0 };
++}
++
++interface Sample {
++  s: number;
++  x: number;
++  z: number;
++  tx: number;
++  tz: number;
++  rx: number;
++  rz: number;
++  k: number;
++  turn: number;
++}
++
++/**
++ * Smooth minimum-curvature racing line offset (m, + right) by iterative Gauss-Seidel relaxation of the discrete
++ * lateral curvature `k_line(i) ≈ k(i) - (ro[i+1] - 2*ro[i] + ro[i-1]) / ds^2`, clamped well inside the road edges.
++ */
++function computeRacingLine(
++  samples: { x: number; z: number; rx: number; rz: number; k: number }[],
++  maxOffsetM: number
++): number[] {
++  const n = samples.length;
++  const ds = SAMPLE_SPACING_M;
++  const ro = new Float64Array(n);
++
++  // Minimize sum_i (k(i) - (ro[i+1] - 2*ro[i] + ro[i-1])/ds^2)^2 + reg * ro[i]^2 via gradient descent
++  // Keep a small regularizer so straights drift smoothly back toward the middle
++  const reg = 2e-6;
++  const step = 0.08 * ds * ds * ds * ds;
++  const grad = new Float64Array(n);
++  const kLine = new Float64Array(n);
++
++  for (let iter = 0; iter < 1500; iter++) {
++    for (let i = 0; i < n; i++) {
++      const im = (i - 1 + n) % n;
++      const ip = (i + 1) % n;
++      kLine[i] = samples[i].k - (ro[ip] - 2 * ro[i] + ro[im]) / (ds * ds);
++    }
++    const invDs2 = 1 / (ds * ds);
++    for (let i = 0; i < n; i++) {
++      const im = (i - 1 + n) % n;
++      const ip = (i + 1) % n;
++      // d/d(ro[i]) of sum kLine^2 = 2 * (-kLine[im] + 2*kLine[i] - kLine[ip]) / ds^2
++      grad[i] = 2 * (-kLine[im] + 2 * kLine[i] - kLine[ip]) * invDs2 + 2 * reg * ro[i];
++    }
++    for (let i = 0; i < n; i++) {
++      let v = ro[i] - step * grad[i];
++      if (v > maxOffsetM) v = maxOffsetM;
++      else if (v < -maxOffsetM) v = -maxOffsetM;
++      ro[i] = v;
++    }
++  }
++
++  // Light periodic smoothing [1, 2, 1] x 4 so derivatives are silky smooth
++  const tmp = new Float64Array(n);
++  for (let pass = 0; pass < 4; pass++) {
++    for (let i = 0; i < n; i++) {
++      tmp[i] = 0.25 * ro[(i - 1 + n) % n] + 0.5 * ro[i] + 0.25 * ro[(i + 1) % n];
++    }
++    ro.set(tmp);
++  }
++  return Array.from(ro);
++}
++
++/** Simple quasi-steady speed profile (km/h) for sample `v`, `gas`, `brk` and turn apex estimates */
++function computeSimpleSpeedProfile(
++  samples: { x: number; z: number; rx: number; rz: number }[],
++  ro: number[]
++): { vKmh: number[]; gas: number[]; brk: number[] } {
++  const n = samples.length;
++  const ds = SAMPLE_SPACING_M;
++  const rxPts = samples.map((s, i) => [s.x + s.rx * ro[i], s.z + s.rz * ro[i]] as const);
++
++  // Measure curvature of the racing line
++  const vMaxMs = 92; // ~331 km/h
++  const v = new Float64Array(n);
++  for (let i = 0; i < n; i++) {
++    const p0 = rxPts[(i - 2 + n) % n];
++    const p1 = rxPts[i];
++    const p2 = rxPts[(i + 2) % n];
++    const ax = p1[0] - p0[0];
++    const az = p1[1] - p0[1];
++    const bx = p2[0] - p1[0];
++    const bz = p2[1] - p1[1];
++    const al = Math.hypot(ax, az) || 1;
++    const bl = Math.hypot(bx, bz) || 1;
++    const cross = (ax * bz - az * bx) / (al * bl);
++    const dot = Math.max(-1, Math.min(1, (ax * bx + az * bz) / (al * bl)));
++    const dTheta = Math.abs(Math.atan2(cross, dot));
++    const chord = Math.hypot(p2[0] - p0[0], p2[1] - p0[1]) || 1;
++    const k = dTheta / (0.5 * chord);
++    if (k < 1e-4) {
++      v[i] = vMaxMs;
++    } else {
++      // Aero-assisted lateral acceleration rises with speed: iterate 3 times
++      let vi = Math.sqrt(18 / k);
++      for (let it = 0; it < 4; it++) {
++        const aLat = 18.5 + 0.0042 * vi * vi;
++        vi = Math.min(vMaxMs, Math.sqrt(aLat / k));
++      }
++      v[i] = vi;
++    }
++  }
++
++  // Forward acceleration pass (2 full laps to settle periodic boundary)
++  for (let pass = 0; pass < 2; pass++) {
++    for (let i = 0; i < n; i++) {
++      const next = (i + 1) % n;
++      const vi = v[i];
++      const aLong = Math.max(1.5, 13.5 * (1 - (vi / vMaxMs) ** 1.6));
++      const vNext = Math.sqrt(vi * vi + 2 * aLong * ds);
++      if (vNext < v[next]) v[next] = vNext;
++    }
++  }
++  // Backward braking pass (2 full laps)
++  for (let pass = 0; pass < 2; pass++) {
++    for (let i = n - 1; i >= 0; i--) {
++      const prev = (i - 1 + n) % n;
++      const vi = v[i];
++      const aBrk = 22 + 0.0045 * vi * vi;
++      const vPrev = Math.sqrt(vi * vi + 2 * aBrk * ds);
++      if (vPrev < v[prev]) v[prev] = vPrev;
++    }
++  }
++
++  const vKmh: number[] = [];
++  const gas: number[] = [];
++  const brk: number[] = [];
++  for (let i = 0; i < n; i++) {
++    const v0 = v[i];
++    const v1 = v[(i + 1) % n];
++    const dv = v1 - v0;
++    vKmh.push(round(v0 * 3.6, 1));
++    if (dv < -0.35) {
++      gas.push(0);
++      brk.push(1);
++    } else if (dv < 0.05 && v0 < vMaxMs - 2) {
++      gas.push(0.5);
++      brk.push(0);
++    } else {
++      gas.push(1);
++      brk.push(0);
++    }
++  }
++  return { vKmh, gas, brk };
++}
++
++function estimateGear(speedKmh: number): number {
++  if (speedKmh < 85) return 2;
++  if (speedKmh < 125) return 3;
++  if (speedKmh < 165) return 4;
++  if (speedKmh < 210) return 5;
++  if (speedKmh < 255) return 6;
++  if (speedKmh < 295) return 7;
++  return 8;
++}
++
++
++function buildTrackJson(def: CircuitDef) {
++  const { samples, turns, lengthM, numSamples, mainLen, solved, minGapM, clockwise } = buildClosedLoop(def);
++  const HALF_WIDTH_M = def.roadWidthM / 2;
++  const WALL_M = HALF_WIDTH_M + WALL_MARGIN_M;
++
++  // Smooth racing line inside the road (margin 2.3 m from the road edge)
++  const ro = computeRacingLine(samples, HALF_WIDTH_M - 2.3);
++  const { vKmh, gas, brk } = computeSimpleSpeedProfile(samples, ro);
++
++  const snap = (s: number) => Math.round(s / SAMPLE_SPACING_M) * SAMPLE_SPACING_M;
++  const turnNo = (n: number) => {
++    const t = turns.find((u) => u.number === n);
++    if (!t) throw new Error(`${def.id}: no turn ${n}`);
++    return t;
++  };
++  const sec2Start = snap(turnNo(def.sectorAfterTurns[0]).endS + 25);
++  const sec3Start = snap(turnNo(def.sectorAfterTurns[1]).endS + 25);
++  if (!(sec2Start > 0 && sec3Start > sec2Start && sec3Start < lengthM)) {
++    throw new Error(`${def.id}: sectors out of order (${sec2Start}, ${sec3Start})`);
++  }
++  const sectorOfS = (s: number): 1 | 2 | 3 => (s < sec2Start ? 1 : s < sec3Start ? 2 : 3);
++
++  const sampleAtS = (s: number) => {
++    const w = ((s % lengthM) + lengthM) % lengthM;
++    return samples[Math.round(w / SAMPLE_SPACING_M) % numSamples];
++  };
++
++  const gateAt = (s: number) => {
++    const pt = sampleAtS(s);
++    return {
++      s: round(s, 1),
++      left: [round(pt.x - pt.rx * HALF_WIDTH_M), 0, round(pt.z - pt.rz * HALF_WIDTH_M)],
++      right: [round(pt.x + pt.rx * HALF_WIDTH_M), 0, round(pt.z + pt.rz * HALF_WIDTH_M)],
++      normal: [round(pt.tx, 5), 0, round(pt.tz, 5)],
++    };
++  };
++
++  const sectors = [
++    { id: 1, startS: 0, endS: sec2Start, gate: gateAt(0) },
++    { id: 2, startS: sec2Start, endS: sec3Start, gate: gateAt(sec2Start) },
++    { id: 3, startS: sec3Start, endS: lengthM, gate: gateAt(sec3Start) },
++  ];
++
++  // Checkpoints about every 180 m, evenly spaced around the lap
++  const numCheckpoints = Math.max(6, Math.round(lengthM / 180));
++  const checkpoints = [];
++  for (let id = 0; id < numCheckpoints; id++) {
++    const g = gateAt(snap((id * lengthM) / numCheckpoints));
++    checkpoints.push({ id, s: g.s, left: g.left, right: g.right, normal: g.normal });
++  }
++
++  // 20 staggered grid slots behind the start/finish line, all on the start straight (checked dead straight)
++  const spawnGrid = [];
++  for (let i = 0; i < GRID_SLOTS; i++) {
++    const slot = i + 1;
++    const s = lengthM - GRID_POLE_BACK_M - i * GRID_SPACING_M;
++    const lateral = slot % 2 === 1 ? GRID_LATERAL_M : -GRID_LATERAL_M;
++    const pt = sampleAtS(s);
++    if (pt.turn !== 0 || Math.abs(pt.k) > 1e-9 || Math.abs(pt.tz) > 1e-9) {
++      throw new Error(`${def.id}: grid slot ${slot} is not on the start straight`);
++    }
++    // The exact spot along the straight (the samples are 5 m apart, the slots 8 m)
++    const x = -(lengthM - s) + pt.rx * lateral;
++    const z = pt.rz * lateral;
++    spawnGrid.push({
++      slot,
++      s: round(s, 2),
++      lateral: round(lateral, 2),
++      position: [round(x), 0, round(z)],
++      yawRad: round(Math.atan2(pt.tx, pt.tz), 5),
++      forward: [round(pt.tx, 5), 0, round(pt.tz, 5)],
++    });
++  }
++
++  const turnMetadata = turns.map((t) => {
++    const apexIdx = Math.round(t.apexS / SAMPLE_SPACING_M) % numSamples;
++    let minV = vKmh[apexIdx];
++    const startIdx = Math.floor(t.startS / SAMPLE_SPACING_M);
++    let endIdx = Math.ceil(t.endS / SAMPLE_SPACING_M);
++    if (endIdx < startIdx) endIdx += numSamples;
++    for (let i = startIdx; i <= endIdx; i++) {
++      const vi = vKmh[((i % numSamples) + numSamples) % numSamples];
++      if (vi < minV) minV = vi;
++    }
++    const dir = t.seg.angleDeg > 0 ? "right" : "left";
++    const r = Math.round(t.scaledRadiusM);
++    const deg = Math.round(Math.abs(t.seg.angleDeg));
++    const apexKmh = Math.round(minV);
++    const gear = estimateGear(apexKmh);
++    return {
++      number: t.number,
++      name: `Turn ${t.number} - ${t.seg.name}`,
++      complexName: t.seg.complex ?? t.seg.name,
++      sector: sectorOfS(t.apexS),
++      elevationM: 0,
++      bankingDeg: 0,
++      apexSpeedKmh: apexKmh,
++      gear,
++      direction: dir,
++      radiusM: r,
++      angleDeg: deg,
++      description: `${dir === "right" ? "Right" : "Left"}-hander, ${deg} deg at R=${r} m, apex ${apexKmh} km/h in gear ${gear}.`,
++      sApprox: Math.round(t.apexS),
++    };
++  });
++
++  // One DRS zone on the start/finish straight: detection 300 m before the line, open from 20 m past it to 60 m
++  // before Turn 1 (270 m at most)
++  const runToT1 = turns[0].startS;
++  const drsZones = [
++    {
++      id: "DRS_1",
++      detection: round((lengthM - 300) / lengthM, 4),
++      start: round(20 / lengthM, 4),
++      end: round(Math.max(60, Math.min(270, runToT1 - 60)) / lengthM, 4),
++    },
++  ];
++
++  // Trackside TV cameras about every 300 m, 8 m up and 20 m outside the road
++  const numCams = Math.max(6, Math.round(lengthM / 300));
++  const cameras = [];
++  for (let c = 0; c < numCams; c++) {
++    const midS = ((c + 0.5) / numCams) * lengthM;
++    const pt = sampleAtS(midS);
++    const lookPt = sampleAtS(midS - 35);
++    const side = pt.k >= 0 ? -1 : 1; // outside of corners
++    const camX = pt.x + pt.rx * side * 20;
++    const camY = 8;
++    const camZ = pt.z + pt.rz * side * 20;
++    const dx = lookPt.x - camX;
++    const dy = 1 - camY;
++    const dz = lookPt.z - camZ;
++    const dl = Math.hypot(dx, dy, dz) || 1;
++    cameras.push({
++      name: `CAM_${c + 1}`,
++      position: [round(camX), camY, round(camZ)],
++      forward: [round(dx / dl, 5), round(dy / dl, 5), round(dz / dl, 5)],
++      up: [0, 1, 0],
++      minFov: 16,
++      maxFov: 46,
++      inPoint: round(c / numCams, 4),
++      outPoint: round((c + 1) / numCams, 4),
++    });
++  }
++
++  // Kerbs on corner apexes (inside) and corner exits (outside, to 25 m past the exit)
++  const kL = new Uint8Array(numSamples);
++  const kR = new Uint8Array(numSamples);
++  const mark = (arr: Uint8Array, fromS: number, toS: number) => {
++    const i0 = Math.floor(fromS / SAMPLE_SPACING_M);
++    let i1 = Math.ceil(toS / SAMPLE_SPACING_M);
++    if (i1 < i0) i1 += numSamples;
++    for (let i = i0; i <= i1; i++) arr[((i % numSamples) + numSamples) % numSamples] = 1;
++  };
++  for (const t of turns) {
++    const isRight = t.seg.angleDeg > 0;
++    const len = (t.endS - t.startS + lengthM) % lengthM;
++    mark(isRight ? kR : kL, t.startS + 10, t.startS + len - 5);
++    mark(isRight ? kL : kR, t.startS + len - 15, t.startS + len + 25);
++  }
++
++  // Wall distances from the centreline: WALL_M on straights and outsides, tucked in on the inside of tight corners
++  // so the inner barrier never bunches or crosses itself round a hairpin
++  const rawWallL = new Float64Array(numSamples);
++  const rawWallR = new Float64Array(numSamples);
++  for (let i = 0; i < numSamples; i++) {
++    const k = samples[i].k;
++    // Left side is inside when k < 0; right side is inside when k > 0
++    rawWallL[i] = k < -1e-4 ? Math.min(WALL_M, Math.max(HALF_WIDTH_M + 4, 0.5 / Math.abs(k))) : WALL_M;
++    rawWallR[i] = k > 1e-4 ? Math.min(WALL_M, Math.max(HALF_WIDTH_M + 4, 0.5 / Math.abs(k))) : WALL_M;
++  }
++  const smoothWall = (arr: Float64Array): Float64Array => {
++    const out = new Float64Array(arr);
++    const tmp = new Float64Array(arr.length);
++    for (let pass = 0; pass < 14; pass++) {
++      for (let i = 0; i < arr.length; i++) {
++        tmp[i] = 0.25 * out[(i - 1 + arr.length) % arr.length] + 0.5 * out[i] + 0.25 * out[(i + 1) % arr.length];
++      }
++      out.set(tmp);
++    }
++    // Never further in than the corner's centre allows, whatever the smoothing spread
++    for (let i = 0; i < arr.length; i++) out[i] = Math.min(out[i], Math.max(arr[i], HALF_WIDTH_M + 4));
++    return out;
++  };
++  const wallLArr = smoothWall(rawWallL);
++  const wallRArr = smoothWall(rawWallR);
++
++  const leftBnd: number[][] = [];
++  const rightBnd: number[][] = [];
++  const wallLeftBnd: number[][] = [];
++  const wallRightBnd: number[][] = [];
++  const rawSamples = [];
++  for (let i = 0; i < numSamples; i++) {
++    const pt = samples[i];
++    const rOff = ro[i];
++    const wallL = round(wallLArr[i], 2);
++    const wallR = round(wallRArr[i], 2);
++
++    leftBnd.push([round(pt.x - pt.rx * HALF_WIDTH_M), 0, round(pt.z - pt.rz * HALF_WIDTH_M)]);
++    rightBnd.push([round(pt.x + pt.rx * HALF_WIDTH_M), 0, round(pt.z + pt.rz * HALF_WIDTH_M)]);
++    wallLeftBnd.push([round(pt.x - pt.rx * wallL), 0, round(pt.z - pt.rz * wallL)]);
++    wallRightBnd.push([round(pt.x + pt.rx * wallR), 0, round(pt.z + pt.rz * wallR)]);
++
++    rawSamples.push({
++      s: pt.s,
++      p: [round(pt.x), 0, round(pt.z)],
++      r: [round(pt.x + pt.rx * rOff), 0, round(pt.z + pt.rz * rOff)],
++      t: [round(pt.tx, 5), 0, round(pt.tz, 5)],
++      yProf: [0, 0, 0, 0, 0, 0, 0, 0, 0],
++      ro: round(rOff, 3),
++      w: def.roadWidthM,
++      b: 0,
++      g: 1,
++      v: vKmh[i],
++      gas: gas[i],
++      brk: brk[i],
++      sec: sectorOfS(pt.s),
++      turn: pt.turn,
++      zone: pt.turn === 0 ? "main_straight" : "runoff",
++      kL: kL[i],
++      kR: kR[i],
++      rL: round(wallL - HALF_WIDTH_M, 2),
++      rR: round(wallR - HALF_WIDTH_M, 2),
++      gL: 0,
++      gR: 0,
++      wL: wallL,
++      wR: wallR,
++      roGt3: round(rOff, 3),
++    });
++  }
++
++  // The barriers must not fold back on themselves: each wall point moves forward along the lap
++  for (const [name, wall] of [["left", wallLeftBnd], ["right", wallRightBnd]] as const) {
++    for (let i = 0; i < numSamples; i++) {
++      const a = wall[i];
++      const b = wall[(i + 1) % numSamples];
++      const pt = samples[i];
++      if ((b[0] - a[0]) * pt.tx + (b[2] - a[2]) * pt.tz <= 0.05) {
++        throw new Error(`${def.id}: ${name} wall folds back at s=${pt.s}`);
++      }
++    }
++  }
++
++  const direction = clockwise ? "clockwise" : "anticlockwise";
++  const data = {
++    metadata: {
++      name: def.name,
++      shortName: def.name,
++      description: `Flat ${(lengthM / 1000).toFixed(2)} km ${direction} circuit generated from code (scripts/tracks/build-openlap-circuits.ts): ${def.blurb}`,
++      country: "Open Lap",
++      city: def.city,
++      lengthMeters: lengthM,
++      widthMeters: `${def.roadWidthM}m`,
++      pitboxes: 0,
++      direction,
++      geotags: [],
++      author: "Open Lap (scripts/tracks/build-openlap-circuits.ts)",
++      originOffset: [0, 0, 0],
++      latProfileOffsets: LAT_PROFILE_OFFSETS,
++      sampleSpacingM: SAMPLE_SPACING_M,
++      elevationRangeM: [0, 0],
++      baseAltitudeM: 0,
++      surfaces: {
++        roadGrip: 1,
++        tarmacGrip: 0.78,
++        kerbGrip: 0.96,
++      },
++      surfaceTable: {
++        kerb: {
++          bumpHeightM: 0.016,
++          bumpLengthM: 0.8,
++          bumpRise: 0.8125,
++        },
++      },
++      otherLayoutRoads: [],
++    },
++    drsZones,
++    cameras,
++    turns: turnMetadata,
++    sectors,
++    checkpoints,
++    spawnGrid,
++    pitLane: { none: true },
++    boundaries: {
++      spacingM: SAMPLE_SPACING_M,
++      left: leftBnd,
++      right: rightBnd,
++      wallLeft: wallLeftBnd,
++      wallRight: wallRightBnd,
++    },
++    samples: rawSamples,
++  };
++
++  return { data, mainLen, solved, minGapM, direction };
++}
++
++type TrackJson = ReturnType<typeof buildTrackJson>["data"];
++
++/** A plan view for checking a layout by eye: walls, road, racing line, start line, turn numbers */
++function planSvg(data: TrackJson): string {
++  const all = [...data.boundaries.wallLeft, ...data.boundaries.wallRight];
++  const xs = all.map((p) => p[0]);
++  const zs = all.map((p) => p[2]);
++  const pad = 40;
++  const minX = Math.min(...xs) - pad;
++  const minZ = Math.min(...zs) - pad;
++  const w = Math.max(...xs) + pad - minX;
++  const h = Math.max(...zs) + pad - minZ;
++  const poly = (pts: number[][]) => pts.map((p) => `${round(p[0] - minX, 1)},${round(p[2] - minZ, 1)}`).join(" ");
++  const road = `${poly(data.boundaries.left)} ${poly([...data.boundaries.right].reverse())}`;
++  const s0 = data.sectors[0].gate;
++  const labels = data.turns
++    .map((t) => {
++      const sm = data.samples[Math.round(t.sApprox / SAMPLE_SPACING_M) % data.samples.length];
++      const side = t.direction === "right" ? -1 : 1;
++      const x = sm.p[0] - minX + -sm.t[2] * side * 34;
++      const z = sm.p[2] - minZ + sm.t[0] * side * 34;
++      return `<text x="${round(x, 1)}" y="${round(z + 8, 1)}" font-size="24" text-anchor="middle" fill="#c00">${t.number}</text>`;
++    })
++    .join("");
++  const arrow = data.samples[8];
++  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${round(w, 1)} ${round(h, 1)}" width="${Math.round(w)}" height="${Math.round(h)}">
++<rect width="100%" height="100%" fill="#e9efe4"/>
++<polygon points="${poly(data.boundaries.wallLeft)}" fill="none" stroke="#3050c0" stroke-width="1.5"/>
++<polygon points="${poly(data.boundaries.wallRight)}" fill="none" stroke="#c05030" stroke-width="1.5"/>
++<polygon points="${road}" fill="#444" fill-rule="evenodd"/>
++<polygon points="${poly(data.samples.map((s) => s.r))}" fill="none" stroke="#ff0" stroke-width="1"/>
++<line x1="${s0.left[0] - minX}" y1="${s0.left[2] - minZ}" x2="${s0.right[0] - minX}" y2="${s0.right[2] - minZ}" stroke="#fff" stroke-width="4"/>
++<circle cx="${arrow.p[0] - minX}" cy="${arrow.p[2] - minZ}" r="5" fill="#0f0"/>
++${labels}
++<text x="10" y="30" font-size="26" fill="#000">${data.metadata.name} ${data.metadata.lengthMeters} m ${data.metadata.direction}</text>
++</svg>`;
++}
++
++const licenseText = (def: CircuitDef) => `# ${def.name} licence
++
++The ${def.name} circuit (\`public/tracks/${def.id}/track_data.json\`) was created for Open Lap and generated from code by \`scripts/tracks/build-openlap-circuits.ts\`. It is an invented layout, not modelled on any real circuit.
++
++It is dedicated to the public domain under **CC0 1.0 Universal (CC0 1.0) Public Domain Dedication**:
++https://creativecommons.org/publicdomain/zero/1.0/
++
++To the extent possible under law, the Open Lap contributors have waived all copyright and related or neighboring rights to this circuit data. You can copy, modify, distribute and perform the work, even for commercial purposes, all without asking permission.
++`;
++
++function main(): void {
++  const args = process.argv.slice(2);
++  const svgDir = args.includes("--svg") ? args[args.indexOf("--svg") + 1] : null;
++  const dry = args.includes("--dry");
++  const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null;
++  for (const def of CIRCUITS) {
++    if (only && def.id !== only) continue;
++    let built: ReturnType<typeof buildTrackJson>;
++    try {
++      built = buildTrackJson(def);
++    } catch (e) {
++      if (!dry) throw e;
++      console.log(`FAILED ${(e as Error).message}`);
++      continue;
++    }
++    const { data, mainLen, solved, minGapM, direction } = built;
++    if (!dry) {
++      const outDir = path.join(OUT_ROOT, def.id);
++      mkdirSync(outDir, { recursive: true });
++      writeFileSync(path.join(outDir, "track_data.json"), `${JSON.stringify(data, null, 2)}\n`);
++      writeFileSync(path.join(outDir, "LICENSE.md"), licenseText(def));
++    }
++    if (svgDir) {
++      mkdirSync(svgDir, { recursive: true });
++      writeFileSync(path.join(svgDir, `${def.id}.svg`), planSvg(data));
++    }
++    console.log(
++      `${def.id}: ${data.metadata.lengthMeters} m ${direction}, ${data.turns.length} turns, ${data.samples.length} samples, start straight ${mainLen.toFixed(1)} m, solved ${solved.map((v) => v.toFixed(1)).join(" / ")} m, min clearance ${minGapM.toFixed(1)} m`
++    );
++    for (const t of data.turns) {
++      console.log(`  T${String(t.number).padEnd(2)} ${t.complexName.padEnd(18)} ${t.direction.padEnd(5)} ${String(t.angleDeg).padStart(3)} deg  R=${String(t.radiusM).padStart(3)} m  s=${String(t.sApprox).padStart(4)} m  apex~${t.apexSpeedKmh} km/h (G${t.gear})  S${t.sector}`);
++    }
++  }
++}
++
++main();
+diff --git a/scripts/verify/verify-openlap-circuits.ts b/scripts/verify/verify-openlap-circuits.ts
+new file mode 100644
+index 0000000..6ad1d19
+--- /dev/null
++++ b/scripts/verify/verify-openlap-circuits.ts
+@@ -0,0 +1,111 @@
++/**
++ * Open Lap's own circuits (`public/tracks/<id>/`, generated by `scripts/tracks/build-openlap-circuits.ts`): each is
++ * listed as an original CC0 circuit, closes at uniform spacing, is flat, has the default 20-slot grid on the road, and
++ * the LC25 Prototype drives a full timed lap of it headlessly on the game's autopilot without leaving the track.
++ *
++ *   npx tsx scripts/verify/verify-openlap-circuits.ts
++ */
++import { existsSync, readFileSync } from "node:fs";
++import path from "node:path";
++import { DEFAULT_GRID_SLOTS, gridSlotsOf } from "../../src/lib/net/grid-slots";
++import { createLc25Sim } from "../../src/lib/sim/f12025-car/Lc25Sim";
++import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../../src/lib/track-data";
++import { LISTED_TRACKS, TRACKS, circuitType, getTrackInfo } from "../../src/lib/track-registry";
++
++const ROOT = path.resolve(__dirname, "../..");
++const IDS = ["brindle_speedway", "copperknot", "windrow_park", "halcyon_ring"];
++
++let failed = 0;
++function check(name: string, ok: boolean, detail = ""): void {
++  console.log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(64)} ${detail}`);
++  if (!ok) failed++;
++}
++
++for (const ID of IDS) {
++  console.log(`\n${ID}`);
++  const dir = path.join(ROOT, "public/tracks", ID);
++  const entry = TRACKS.find((t) => t.id === ID);
++  check(
++    "listed as an original CC0 circuit",
++    Boolean(entry && entry.quality === "original" && /CC0/i.test(entry.credit?.license ?? "")) &&
++      LISTED_TRACKS.some((t) => t.id === ID) &&
++      getTrackInfo(ID).id === ID,
++    entry ? `${entry.name}, ${circuitType(entry)}` : "missing"
++  );
++  check("LICENSE.md states CC0 1.0", existsSync(path.join(dir, "LICENSE.md")) && /CC0 1\.0/i.test(readFileSync(path.join(dir, "LICENSE.md"), "utf8")));
++  const raw = JSON.parse(readFileSync(path.join(dir, "track_data.json"), "utf8")) as RawTrackJson;
++  setActiveTrack(ID, raw);
++  const track = getActiveTrackData(1200);
++  check("no mesh URL (procedural stand-in)", !track.meshUrl);
++  check(
++    "length, turns and direction match the registry entry",
++    Boolean(entry) && raw.metadata.lengthMeters === entry!.lengthM && track.totalLengthM === entry!.lengthM && raw.turns.length === entry!.turns && raw.metadata.direction === entry!.direction,
++    `${track.totalLengthM} m, ${raw.turns.length} turns, ${raw.metadata.direction}`
++  );
++
++  const n = raw.samples.length;
++  const spacing = raw.metadata.sampleSpacingM;
++  let worstStepErr = 0;
++  let flatOk = true;
++  for (let i = 0; i < n; i++) {
++    const a = raw.samples[i];
++    const b = raw.samples[(i + 1) % n];
++    worstStepErr = Math.max(worstStepErr, Math.abs(Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1], b.p[2] - a.p[2]) - spacing));
++    if (a.p[1] !== 0 || a.b !== 0 || a.yProf.some((y) => y !== 0)) flatOk = false;
++  }
++  check("loop closes at uniform sample spacing", worstStepErr < 0.05, `worst step diff ${(worstStepErr * 1000).toFixed(1)} mm`);
++  check("flat", flatOk);
++  check("three contiguous sectors cover the lap", raw.sectors.length === 3 && raw.sectors[0].startS === 0 && raw.sectors[2].endS === track.totalLengthM);
++
++  const grid = raw.spawnGrid;
++  let gridOk = grid.length === DEFAULT_GRID_SLOTS && grid.length === gridSlotsOf(ID);
++  let minMargin = Infinity;
++  for (const g of grid) {
++    const proj = track.projectWorldToTrack(g.position[0], g.position[2], g.s);
++    const margin = proj.sample.width * 0.5 - Math.abs(proj.lateralOffset);
++    minMargin = Math.min(minMargin, margin);
++    const dot = g.forward[0] * proj.sample.tangent.x + g.forward[2] * proj.sample.tangent.z;
++    if (margin < 1.5 || dot < 0.999 || !(g.s > track.totalLengthM * 0.5 && g.s < track.totalLengthM)) gridOk = false;
++  }
++  check("20 grid slots behind the line, on the road, facing forward", gridOk, `min edge margin ${minMargin.toFixed(2)} m`);
++
++  const sim = createLc25Sim(track, null);
++  sim.assistPreset = "pro";
++  sim.resetToStartGrid(true);
++  sim.aiAutopilot = true;
++  const DT = 1 / 60;
++  const MAX_STEPS = 60 * 300;
++  let offTrackFrames = 0;
++  let maxAbsLat = 0;
++  let maxSpeedKmh = 0;
++  let finiteOk = true;
++  let timedLapMs: number | null = null;
++  let lastLapCount = 0;
++  for (let step = 0; step < MAX_STEPS; step++) {
++    sim.step(DT, {});
++    const tel = sim.telemetry;
++    if (!Number.isFinite(sim.worldPosition.x) || !Number.isFinite(sim.worldPosition.z) || !Number.isFinite(tel.speedKmh)) {
++      finiteOk = false;
++      break;
++    }
++    const proj = track.projectWorldToTrack(sim.worldPosition.x, sim.worldPosition.z, sim.sMeters);
++    maxAbsLat = Math.max(maxAbsLat, Math.abs(proj.lateralOffset));
++    if (tel.offTrack) offTrackFrames++;
++    maxSpeedKmh = Math.max(maxSpeedKmh, tel.speedKmh);
++    if (tel.lapCount > lastLapCount && tel.lastLapTimeMs !== null) {
++      lastLapCount = tel.lapCount;
++      timedLapMs = tel.lastLapTimeMs;
++      if (tel.lapCount >= 2) break;
++    }
++  }
++  check("physics stayed finite", finiteOk);
++  check("LC25 completes a timed lap on autopilot", timedLapMs !== null && timedLapMs > 20_000, timedLapMs !== null ? `${(timedLapMs / 1000).toFixed(3)} s, top ${maxSpeedKmh.toFixed(0)} km/h` : `none (lapCount=${sim.telemetry.lapCount})`);
++  check(
++    "LC25 never leaves the track",
++    offTrackFrames === 0 && maxAbsLat <= track.samples[0].width * 0.5 + 0.25,
++    `offTrackFrames=${offTrackFrames}, max |lat|=${maxAbsLat.toFixed(2)} m (half width ${(track.samples[0].width * 0.5).toFixed(1)} m)`
++  );
++}
++
++console.log(failed ? `\n${failed} check(s) failed.` : "\nAll Open Lap circuit checks passed.");
++if (failed) process.exit(1);
 diff --git a/src/app/layout.tsx b/src/app/layout.tsx
 index f0d3ea8..60bef61 100644
 --- a/src/app/layout.tsx
@@ -1036,7 +3210,7 @@ index 67ca040..c53223b 100644
  export const TAKEDOWN_URL = `${REPO_URL}/issues/new?template=takedown-request.yml`;
  /** Voluntary tips (same as .github/FUNDING.yml); unlocks nothing in the game but the Supporter badge, the assets are non-commercial */
 diff --git a/src/lib/track-registry.ts b/src/lib/track-registry.ts
-index 8732191..3df2c92 100644
+index 8732191..1c3daa3 100644
 --- a/src/lib/track-registry.ts
 +++ b/src/lib/track-registry.ts
 @@ -220,8 +220,8 @@ export interface CircuitVenue {
@@ -1050,3 +3224,88 @@ index 8732191..3df2c92 100644
      ? [
          {
            id: "test_pad",
+@@ -242,6 +242,84 @@ const DEV_TRACKS: readonly TrackInfo[] =
+           },
+           quality: "original",
+         },
++        // Open Lap's own circuits (CC0, flat, generated by scripts/tracks/build-openlap-circuits.ts)
++        {
++          id: "brindle_speedway",
++          name: "Brindle Speedway",
++          layout: "Oval",
++          country: "Open Lap",
++          city: "Speedway",
++          lengthM: 2435,
++          turns: 4,
++          direction: "anticlockwise",
++          dataUrl: "/tracks/brindle_speedway/track_data.json",
++          type: "oval",
++          credit: {
++            title: "Brindle Speedway",
++            author: "Open Lap",
++            url: "https://github.com/adish-parakh/detour",
++            license: "CC0 1.0",
++            licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
++          },
++          quality: "original",
++        },
++        {
++          id: "copperknot",
++          name: "Copperknot Circuit",
++          layout: "Club circuit",
++          country: "Open Lap",
++          city: "Club Circuit",
++          lengthM: 2565,
++          turns: 14,
++          direction: "clockwise",
++          dataUrl: "/tracks/copperknot/track_data.json",
++          credit: {
++            title: "Copperknot Circuit",
++            author: "Open Lap",
++            url: "https://github.com/adish-parakh/detour",
++            license: "CC0 1.0",
++            licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
++          },
++          quality: "original",
++        },
++        {
++          id: "windrow_park",
++          name: "Windrow Park",
++          layout: "Parkland course",
++          country: "Open Lap",
++          city: "Parkland Course",
++          lengthM: 3785,
++          turns: 11,
++          direction: "anticlockwise",
++          dataUrl: "/tracks/windrow_park/track_data.json",
++          credit: {
++            title: "Windrow Park",
++            author: "Open Lap",
++            url: "https://github.com/adish-parakh/detour",
++            license: "CC0 1.0",
++            licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
++          },
++          quality: "original",
++        },
++        {
++          id: "halcyon_ring",
++          name: "Halcyon Ring",
++          layout: "Grand Prix circuit",
++          country: "Open Lap",
++          city: "Grand Prix Circuit",
++          lengthM: 4955,
++          turns: 14,
++          direction: "clockwise",
++          dataUrl: "/tracks/halcyon_ring/track_data.json",
++          credit: {
++            title: "Halcyon Ring",
++            author: "Open Lap",
++            url: "https://github.com/adish-parakh/detour",
++            license: "CC0 1.0",
++            licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
++          },
++          quality: "original",
++        },
+       ]
+     : [];
+ 

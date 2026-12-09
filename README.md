@@ -20,7 +20,8 @@ Plain HTML, CSS and JavaScript; no build step. Open `index.html` through any web
 ## Open Lap
 
 `openlap/` is a built copy of Open Lap, an unofficial, renamed fork of the open-source
-[LibreCorsa](https://github.com/librecorsa/librecorsa) racing simulator (AGPL-3.0-or-later), shipping only the
-freely licensed test circuit and test car. The changes, licence, credits and rebuild steps are in
-[`openlap-source/`](openlap-source/README.md). The car is CC BY-NC-SA 4.0, so this part of the site is
+[LibreCorsa](https://github.com/librecorsa/librecorsa) racing simulator (AGPL-3.0-or-later), shipping the freely licensed
+test circuit and test car plus Open Lap's own content, generated from code: three cars (a single-seater, a GT and a
+prototype) and four circuits, all CC0. The changes, licence, credits and rebuild steps are in
+[`openlap-source/`](openlap-source/README.md). The Pontiac test car is CC BY-NC-SA 4.0, so this part of the site is
 non-commercial only.

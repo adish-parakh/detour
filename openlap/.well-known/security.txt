@@ -1,6 +1,6 @@
 Contact: https://github.com/adish-parakh/detour/security/advisories/new
 Contact: mailto:contact@alpyalay.org
-Expires: 2027-06-07T08:31:56Z
+Expires: 2027-06-07T10:13:28Z
 Preferred-Languages: en
 Canonical: https://adish-parakh.github.io/detour/openlap/.well-known/security.txt
 Policy: https://github.com/adish-parakh/detour/blob/main/SECURITY.md
