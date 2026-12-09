@@ -56,6 +56,7 @@
       phase: 'play',      // 'play' | 'drawn' (just drew a playable card) | 'over'
       drawn: null,
       stuck: 0,           // turns in a row where nobody could play or draw
+      pending: 0,         // cards waiting from stacked Draw 2s; the player to move adds one or takes them
       winner: null,
     };
   }
@@ -75,6 +76,8 @@
     const hand = st.hands[st.turn];
     if (st.phase === 'drawn') return hand.filter((c) => c.id === st.drawn);
     if (st.phase !== 'play') return [];
+    // Facing a Draw 2: only another Draw 2 (any suit) can be played, which passes the pile on.
+    if (st.pending > 0) return hand.filter((c) => c.kind === 'draw2');
     return hand.filter((c) => fits(st, c));
   }
 
@@ -111,8 +114,9 @@
     st.phase = 'play';
     st.drawn = null;
     st.stuck = 0;
-    const ev = { type: 'play', player: p, card, suit: st.suit, wild, hit: -1, drew: 0, skipped: -1, reversed: false };
+    const ev = { type: 'play', player: p, card, suit: st.suit, wild, hit: -1, drew: 0, skipped: -1, reversed: false, stack: 0, faces: -1 };
     if (!hand.length) {
+      st.pending = 0;
       st.phase = 'over';
       st.winner = p;
       return ev;
@@ -121,9 +125,13 @@
     if (card.kind === 'swap') {
       // With two players reversing just hands the turn straight back.
       if (st.n === 2) { steps = 2; ev.skipped = seatAfter(st, 1); } else { st.dir = -st.dir; ev.reversed = true; }
+    } else if (card.kind === 'draw2') {
+      // Draw 2s stack: the next player may add their own, or takes the whole pile and misses a turn.
+      st.pending += 2;
+      ev.stack = st.pending;
+      ev.faces = seatAfter(st, 1);
     } else if (card.kind !== 'num' && card.kind !== 'wild') {
       const victim = seatAfter(st, 1);
-      if (card.kind === 'draw2') { ev.hit = victim; ev.drew = give(st, victim, 2); }
       if (card.kind === 'wild3') { ev.hit = victim; ev.drew = give(st, victim, 3); }
       ev.skipped = victim;
       steps = 2;
@@ -135,6 +143,13 @@
   function draw(st) {
     if (st.phase !== 'play') throw new Error('cannot draw now');
     const p = st.turn;
+    if (st.pending > 0) {
+      const drew = give(st, p, st.pending);
+      st.pending = 0;
+      st.stuck = 0;
+      st.turn = seatAfter(st, 1);
+      return { type: 'take', player: p, drew };
+    }
     const c = takeOne(st);
     if (!c) {
       // Nothing left to draw: pass. If that goes all the way round, fewest cards wins.
@@ -177,6 +192,11 @@
     const hand = st.hands[me];
     const options = playable(st);
     if (!options.length) return { type: 'draw' };
+    if (st.pending > 0) {
+      // Passing the pile on is nearly always right; the easy player sometimes just takes it.
+      if (level === 'easy' && rng() < 0.4) return { type: 'draw' };
+      return { type: 'play', id: options[0].id };
+    }
     const suitAfter = (card) => {
       const counts = [0, 0, 0, 0];
       hand.forEach((c) => { if (c !== card && c.suit >= 0) counts[c.suit] += 1; });
@@ -236,6 +256,7 @@
         turn: st.phase === 'over' ? -1 : st.turn,
         dir: st.dir,
         deck: st.draw.length,
+        pending: st.pending,
         tags: tags.slice(),
         log: log.slice(),
         winner: st.winner == null ? -1 : st.winner,
@@ -243,7 +264,7 @@
     }
 
     function options() {
-      return { kind: 'turn', playable: playable(st).map((c) => c.id), drawn: st.phase === 'drawn' ? st.drawn : null };
+      return { kind: 'turn', playable: playable(st).map((c) => c.id), drawn: st.phase === 'drawn' ? st.drawn : null, pending: st.pending };
     }
 
     function autoMove() {
@@ -268,13 +289,15 @@
         const ev = play(st, a.id, a.suit);
         let text = who + ' plays ' + cardName(ev.card) + (ev.wild ? ' and picks ' + SUIT_NAMES[ev.suit] : '') + '.';
         tags[p] = st.hands[p].length === 1 ? 'Last card!' : '';
-        if (ev.hit >= 0) { text += ' ' + ctx.name(ev.hit) + ' draws ' + ev.drew + ' and misses a turn.'; tags[ev.hit] = 'Drew ' + ev.drew; }
+        if (ev.stack) { text += ' ' + ctx.name(ev.faces) + ' must add a Draw 2 or draw ' + ev.stack + '.'; tags[p] = tags[p] || '+' + ev.stack; }
+        else if (ev.hit >= 0) { text += ' ' + ctx.name(ev.hit) + ' draws ' + ev.drew + ' and misses a turn.'; tags[ev.hit] = 'Drew ' + ev.drew; }
         else if (ev.skipped >= 0) { text += ' ' + ctx.name(ev.skipped) + ' misses a turn.'; tags[ev.skipped] = 'Skipped'; }
         if (ev.reversed) text += ' Play turns round.';
         say(text);
       } else if (a.type === 'draw') {
         const ev = draw(st);
-        if (ev.type === 'stuck') { say(who + ' cannot play or draw and passes.'); tags[p] = 'Passed'; }
+        if (ev.type === 'take') { say(who + ' draws ' + ev.drew + ' and misses a turn.'); tags[p] = 'Drew ' + ev.drew; }
+        else if (ev.type === 'stuck') { say(who + ' cannot play or draw and passes.'); tags[p] = 'Passed'; }
         else { say(who + ' draws a card.'); tags[p] = 'Drew 1'; }
       } else {
         pass(st);
@@ -421,6 +444,7 @@
       pile.append(shown);
       const info = el('div', 'lc-info');
       info.append(el('span', 'lc-k', top && top.suit < 0 ? 'Wild played — suit is now' : 'Suit to follow'), suitPill(g.suit));
+      if (g.pending > 0) info.append(el('span', 'lc-flag', 'Draw 2 pile: ' + g.pending + ' cards'));
       if (n > 2) info.append(el('span', 'lc-k', g.dir === 1 ? 'Order: left to right →' : 'Order: right to left ←'));
       mid.append(deck, pile, info);
 
@@ -443,7 +467,8 @@
           button('ghost', 'Keep it', () => send({ type: 'keep' })),
         );
       } else if (a) {
-        actions.append(button('ghost', okIds.length ? 'Draw a card instead' : 'Draw a card', () => send({ type: 'draw' })));
+        const label = a.pending > 0 ? 'Draw ' + a.pending + ' cards' : okIds.length ? 'Draw a card instead' : 'Draw a card';
+        actions.append(button(a.pending > 0 && !okIds.length ? 'primary' : 'ghost', label, () => send({ type: 'draw' })));
       }
 
       meRow.textContent = '';
@@ -477,6 +502,7 @@
       if (state.phase === 'over') return state.banner;
       if (state.ask) {
         if (state.ask.drawn != null) return 'The card you drew fits. Play it or keep it?' + clock;
+        if (state.ask.pending > 0) return (state.ask.playable.length ? 'Draw 2 on you: play your own Draw 2 to pass it on, or draw ' + state.ask.pending + '.' : 'Draw 2 on you and you have none to add: draw ' + state.ask.pending + '.') + clock;
         return (state.ask.playable.length ? 'Your turn: tap a lit card to play it, or draw.' : 'Your turn: nothing fits, so draw a card.') + clock;
       }
       return g.turn >= 0 && state.seats[g.turn] ? 'Waiting for ' + state.seats[g.turn].name + '.' : '';
@@ -495,7 +521,7 @@
       '<li>On your turn play a card that matches the top card’s <b>suit</b> (Waves, Suns, Leaves or Peaks) or its <b>number or action</b>. Cards you can play are lit: tap one to play it.</li>' +
       '<li>Can’t or don’t want to play? Draw one card. If it fits you may play it straight away; otherwise your turn ends.</li>' +
       '<li><b>Skip</b>: the next player misses a turn.</li>' +
-      '<li><b>Draw 2</b> (+2): the next player draws two cards and misses a turn. It can’t be passed on.</li>' +
+      '<li><b>Draw 2</b> (+2): the next player draws two cards and misses a turn, unless they play a Draw 2 of their own (any suit). Then the pile grows by two and moves on to the next player, until someone can’t add one and draws the lot.</li>' +
       '<li><b>Reverse</b>: play turns round and goes the other way. With two players it works like a Skip.</li>' +
       '<li><b>Wild</b> (W): goes on anything; you choose the next suit. <b>Wild +3</b> also makes the next player draw three and miss a turn.</li>' +
       '<li>When the draw pile runs out, the played cards under the top one are shuffled to make a new one.</li>' +
