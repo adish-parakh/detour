@@ -3184,7 +3184,7 @@ index fc26e84..62e4f88 100644
    const tex = new THREE.CanvasTexture(canvas);
    tex.colorSpace = THREE.SRGBColorSpace;
 diff --git a/src/lib/site.ts b/src/lib/site.ts
-index 67ca040..c53223b 100644
+index 67ca040..0c64eb1 100644
 --- a/src/lib/site.ts
 +++ b/src/lib/site.ts
 @@ -1,11 +1,16 @@
@@ -3204,7 +3204,7 @@ index 67ca040..c53223b 100644
  export const SITE_DESCRIPTION =
 -  "Free, open-source sim racing in your browser: 500 Hz physics, open-wheelers, GT3s, prototypes, road cars and a kart, rain, AI races, online races and wheel force feedback. Nothing to install.";
 -export const REPO_URL = "https://github.com/librecorsa/librecorsa";
-+  "Open Lap is an unofficial, renamed build of the open-source LibreCorsa racing simulator, with one freely licensed test circuit and one car. Not affiliated with LibreCorsa or librecorsa.org.";
++  "Open Lap is an unofficial, renamed build of the open-source LibreCorsa racing simulator, with four cars and five circuits that are free to share. Not affiliated with LibreCorsa or librecorsa.org.";
 +export const REPO_URL = "https://github.com/adish-parakh/detour";
  /** Where a rights holder asks for an asset to be credited, corrected or removed */
  export const TAKEDOWN_URL = `${REPO_URL}/issues/new?template=takedown-request.yml`;
