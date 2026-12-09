@@ -16,3 +16,11 @@ Light Trails, Sumo Push, Archery Duel, Penalty Shootout, Tug of War, Quick Draw 
 They share one page shell, `duo/shell.js` and `duo/shell.css`.
 
 Plain HTML, CSS and JavaScript; no build step. Open `index.html` through any web server.
+
+## Open Lap
+
+`openlap/` is a built copy of Open Lap, an unofficial, renamed fork of the open-source
+[LibreCorsa](https://github.com/librecorsa/librecorsa) racing simulator (AGPL-3.0-or-later), shipping only the
+freely licensed test circuit and test car. The changes, licence, credits and rebuild steps are in
+[`openlap-source/`](openlap-source/README.md). The car is CC BY-NC-SA 4.0, so this part of the site is
+non-commercial only.

@@ -1,0 +1,12 @@
+:HL["/detour/openlap/_next/static/chunks/0fx_8ym2srg4x.css","style"]
+:HL["/detour/openlap/_next/static/chunks/3wfwk18hnvnq5.css","style"]
+:HL["/detour/openlap/_next/static/media/chakra_petch_600_italic-s.p.42kd7zyef3g77.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/detour/openlap/_next/static/media/chakra_petch_600_normal-s.p.34i55il26mb_0.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/detour/openlap/_next/static/media/chakra_petch_700_italic-s.p.0b4d_si50g624.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/detour/openlap/_next/static/media/chakra_petch_700_normal-s.p.1s--kcv7ff0_e.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/detour/openlap/_next/static/media/geist_mono_variable-s.p.3bllj9rtup7dq.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/detour/openlap/_next/static/media/geist_variable-s.p.424k_iqqjhoh9.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/detour/openlap/_next/static/chunks/16f4egxw86b5a.css","style"]
+2:[["children",{"s":"__PAGE__","h":128}]]
+1:[["children",{"s":"play","h":36,"c":"$Q2"}]]
+0:{"b":"11SDWzpXd8PoQ6rX7ZlIj","t":{"t":{"s":"","h":88,"c":"$Q1"}}}

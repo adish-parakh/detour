@@ -2,7 +2,7 @@
 // Own files: fresh from the network when there is one, otherwise the saved copy.
 // Libraries, map data and fonts from other sites never change, so the saved copy is used first.
 
-const CACHE = 'detour-v15';
+const CACHE = 'detour-v16';
 
 const OWN = [
   './',
@@ -174,5 +174,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  // Open Lap keeps its own offline copy (openlap/sw.js); don't store its large files twice.
+  if (url.origin === self.location.origin && url.pathname.includes('/openlap/')) return;
   event.respondWith(url.origin === self.location.origin ? networkFirst(request) : cacheFirst(request));
 });
