@@ -97,6 +97,37 @@
     (game.options || []).forEach((o) => {
       const label = el('label', 'opt');
       label.append(el('span', '', o.label));
+      if (o.type === 'range') {
+        // A slider over the same list of choices; the game restarts when the thumb is let go.
+        const at = () => Math.max(0, o.choices.findIndex((c) => c[0] === opt[o.id]));
+        const range = el('input');
+        range.type = 'range';
+        range.min = '0';
+        range.max = String(o.choices.length - 1);
+        range.step = '1';
+        range.value = String(at());
+        const out = el('output', 'opt-value');
+        const show = () => {
+          const i = Number(range.value);
+          out.textContent = o.choices[i][1];
+          range.setAttribute('aria-valuetext', o.choices[i][1]);
+          label.dataset.step = String(i);
+          range.style.setProperty('--fill', (o.choices.length > 1 ? (100 * i) / (o.choices.length - 1) : 0) + '%');
+        };
+        range.addEventListener('input', show);
+        range.addEventListener('change', () => {
+          const value = o.choices[Number(range.value)][0];
+          if (value === opt[o.id]) return;
+          opt[o.id] = value;
+          save();
+          begin();
+        });
+        show();
+        label.classList.add('opt-range');
+        label.append(range, out);
+        optBar.append(label);
+        return;
+      }
       const sel = el('select');
       o.choices.forEach(([value, text]) => {
         const op = el('option', '', text);

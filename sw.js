@@ -2,7 +2,7 @@
 // Own files: fresh from the network when there is one, otherwise the saved copy.
 // Libraries, map data and fonts from other sites never change, so the saved copy is used first.
 
-const CACHE = 'detour-v17';
+const CACHE = 'detour-v18';
 
 const OWN = [
   './',
@@ -41,6 +41,7 @@ const OWN = [
   'duo/blackjack.js',
   'duo/footy3.html',
   'duo/footy3.js',
+  'duo/footy3-tm.js',
   'duo/shell.css',
   'duo/shell.js',
   'duo/airhockey.html',

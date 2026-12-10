@@ -1110,6 +1110,40 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
     };
   });
 
+  // ---------- Transfermarkt extras (footy3-tm.js) ----------
+  // Facts for the list above (position, foot, peak value, top fee, birth year, height) and a few
+  // thousand more players from 2012 on. Those extra players carry only the clubs they are recorded
+  // as appearing for, so the game never treats their record as complete (see `verdict`).
+  const TM = typeof FOOTY3_TM !== 'undefined' ? FOOTY3_TM
+    : (typeof require === 'function' ? (() => { try { return require('./footy3-tm.js'); } catch (e) { return null; } })() : null);
+  const setFacts = (p, f) => { p.tm = true; p.pos = f[0]; p.foot = f[1]; p.peak = +f[2] || 0; p.fee = +f[3] || 0; p.born = +f[4] || 0; p.height = +f[5] || 0; };
+  if (TM) {
+    const byName = new Map(PLAYERS.map((p) => [p.name, p]));
+    TM.A.split('\n').forEach((line) => {
+      const f = line.split('|');
+      const p = byName.get(f[0]);
+      if (!p) return;
+      setFacts(p, f.slice(1, 7));
+      (f[7] || '').split(' ').forEach((c) => { if (CLUBS[c]) p.clubs.add(c); });
+    });
+    const have = new Set(PLAYERS.map((p) => p.key));
+    TM.N.split('\n').forEach((line) => {
+      const f = line.split('|');
+      const key = norm(f[0]);
+      if (!key || have.has(key)) return;
+      have.add(key);
+      const clubSet = new Set();
+      const leagues = new Set();
+      (f[2] || '').split(' ').forEach((c) => {
+        if (c[1] === '*') leagues.add(c[0]);
+        else if (CLUBS[c]) clubSet.add(c);
+      });
+      const p = { index: PLAYERS.length, name: f[0], star: false, ext: true, key, nats: f[1] && NATIONS[f[1]] ? [f[1]] : [], clubs: clubSet, leagues, tags: new Set(), aliases: [] };
+      setFacts(p, f.slice(3, 9));
+      PLAYERS.push(p);
+    });
+  }
+
   // Strong names (full name, listed nicknames) beat weak ones (surname and other trailing parts).
   const strong = new Map();
   const weak = new Map();
@@ -1133,7 +1167,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
     if (!k) return {};
     for (const map of [strong, weak]) {
       const hit = map.get(k);
-      if (hit) return hit.size === 1 ? { one: [...hit][0] } : { many: [...hit] };
+      if (hit) return narrow([...hit]);
     }
     if (k.length < 6) return {};
     // One slip of the finger is forgiven on longer names.
@@ -1143,8 +1177,16 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
       (strong.get(key) || []).forEach((p) => near.add(p));
       (weak.get(key) || []).forEach((p) => near.add(p));
     }
-    if (near.size === 1) return { one: [...near][0] };
-    return near.size ? { many: [...near] } : {};
+    return near.size ? narrow([...near]) : {};
+  }
+  // Several players share the typed name: a household name wins, then the hand-written list,
+  // and only then the long tail, so "Messi" never becomes ambiguous.
+  function narrow(list) {
+    if (list.length === 1) return { one: list[0] };
+    const rank = (p) => (p.ext ? 2 : p.star ? 0 : 1);
+    const best = Math.min(...list.map(rank));
+    const top = list.filter((p) => rank(p) === best);
+    return top.length === 1 && best < 2 ? { one: top[0] } : { many: top };
   }
 
   // Type-ahead: up to 6 names from the whole dataset in plain alphabetical order, so the list
@@ -1176,13 +1218,41 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
     BDO: ["Ballon d'Or winner", '', '#7a5c00', "won the Ballon d'Or", 2],
   };
 
+  // Facts from Transfermarkt: code -> [label, small print, colour, condition, pool, family, test].
+  // A test answers true / false, or null when the fact isn't recorded for that player.
+  const ATTRS = {
+    G: ['Goalkeeper', 'position', '#475569', 'is a goalkeeper', 2, 'pos', (p) => (p.pos ? p.pos === 'G' : null)],
+    D: ['Defender', 'position', '#475569', 'is a defender', 2, 'pos', (p) => (p.pos ? p.pos === 'D' : null)],
+    M: ['Midfielder', 'position', '#475569', 'is a midfielder', 2, 'pos', (p) => (p.pos ? p.pos === 'M' : null)],
+    A: ['Forward', 'position', '#475569', 'is a forward (attacker)', 2, 'pos', (p) => (p.pos ? p.pos === 'A' : null)],
+    V50: ['Valued €50m+', 'peak market value', '#0f766e', 'had a peak Transfermarkt market value of €50 million or more', 2, 'val', (p) => (p.peak ? p.peak >= 50 : null)],
+    V100: ['Valued €100m+', 'peak market value', '#0f766e', 'had a peak Transfermarkt market value of €100 million or more', 3, 'val', (p) => (p.peak ? p.peak >= 100 : null)],
+    F40: ['€40m+ transfer', 'biggest fee paid', '#9d174d', 'was once transferred for a fee of €40 million or more', 3, 'fee', (p) => (p.fee ? p.fee >= 40 : null)],
+    B80: ['Born in the 1980s', '', '#6d28d9', 'was born in the 1980s', 3, 'born', (p) => (p.born ? p.born >= 1980 && p.born <= 1989 : null)],
+    B90: ['Born in the 1990s', '', '#6d28d9', 'was born in the 1990s', 2, 'born', (p) => (p.born ? p.born >= 1990 && p.born <= 1999 : null)],
+    B00: ['Born in 2000 or later', '', '#6d28d9', 'was born in 2000 or later', 3, 'born', (p) => (p.born ? p.born >= 2000 : null)],
+    LF: ['Left-footed', '', '#b45309', 'is left-footed', 3, 'foot', (p) => (p.foot ? p.foot === 'L' : null)],
+    TALL: ['190 cm or taller', 'height', '#1d4ed8', 'is 190 cm or taller', 3, 'height', (p) => (p.height ? p.height >= 190 : null)],
+    SHORT: ['170 cm or shorter', 'height', '#1d4ed8', 'is 170 cm or shorter', 3, 'height', (p) => (p.height ? p.height <= 170 : null)],
+  };
+  const PLAIN = '#3a4658';   // tile colour for the smaller clubs and nations
+
+  // Pools: 1 = everyone knows it, 2 = fans know it, 3 = deep cuts (Very hard and Impossible only).
   const HEADERS = [];
   Object.keys(CLUBS).forEach((code) => {
     const [name, league, color, pool, full] = CLUBS[code];
-    if (pool) HEADERS.push({ id: 'c:' + code, type: 'club', code, league, label: name, sub: '', color, pool, weight: pool === 1 ? 3 : 1, cond: 'played for ' + (full || name) });
+    HEADERS.push({ id: 'c:' + code, type: 'club', code, league, label: name, sub: '', color: color || PLAIN, pool: pool || 3, weight: pool === 1 ? 3 : pool === 2 ? 1 : 0.4, cond: 'played for ' + (full || name) });
   });
   NATION_HEADERS.forEach(([code, color, pool]) => {
     HEADERS.push({ id: 'n:' + code, type: 'nat', code, label: NATIONS[code], sub: 'national team', color, pool, weight: pool === 1 ? 2.2 : 0.8, cond: 'played for the ' + NATIONS[code] + ' national team' });
+  });
+  Object.keys(NATIONS).forEach((code) => {
+    if (NATION_HEADERS.some((n) => n[0] === code)) return;
+    HEADERS.push({ id: 'n:' + code, type: 'nat', code, label: NATIONS[code], sub: 'national team', color: PLAIN, pool: 3, weight: 0.3, cond: 'played for the ' + NATIONS[code] + ' national team' });
+  });
+  if (TM) Object.keys(ATTRS).forEach((code) => {
+    const [label, sub, color, cond, pool, family, test] = ATTRS[code];
+    HEADERS.push({ id: 'a:' + code, type: 'attr', code, family, test, label, sub, color, pool, weight: 1.3, cond });
   });
   Object.keys(LEAGUES).forEach((code) => {
     const [label, sub, color, cond, home] = LEAGUES[code];
@@ -1197,7 +1267,14 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
     if (h.type === 'club') return p.clubs.has(h.code);
     if (h.type === 'nat') return p.nats.includes(h.code);
     if (h.type === 'league') return p.leagues.has(h.code);
+    if (h.type === 'attr') return h.test(p) === true;
     return p.tags.has(h.code);
+  }
+  // Can a "no" from `fits` be trusted? Not for the extra players (their records are partial) and
+  // not for a fact that simply isn't recorded.
+  function sure(p, h) {
+    if (h.type === 'attr') return h.test(p) !== null;
+    return !p.ext;
   }
 
   const answerCache = new Map();
@@ -1214,22 +1291,39 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
       if (x.type === 'league' && y.type === 'club' && y.league === x.code) return true;
       if (x.type === 'league' && y.type === 'nat' && x.home === y.code) return true;
     }
+    if (a.type === 'attr' && b.type === 'attr') return a.family === b.family || (a.family === 'val' && b.family === 'fee') || (a.family === 'fee' && b.family === 'val');
     return a.type === 'nat' && b.type === 'nat';
   }
 
-  const MIN_ANSWERS = { fan: 5, expert: 2 };
+  // Difficulty: which header pools are in play, how many dataset answers every square must have,
+  // how much each pool is favoured, how many of the six headers must come from pool 2+ (`fans`)
+  // or pool 3 (`deep`), and how the computer plays (chance it draws a blank, whether it plays perfectly).
+  const LEVELS = {
+    easy:       { pools: [1], min: 8, lean: { 1: 1 }, blank: 0.5 },
+    normal:     { pools: [1], min: 5, lean: { 1: 1 }, blank: 0.28 },
+    hard:       { pools: [1, 2], min: 2, lean: { 1: 1, 2: 1 }, blank: 0.1 },
+    vhard:      { pools: [1, 2, 3], min: 2, lean: { 1: 0.35, 2: 1, 3: 1 }, fans: 4, deep: 1, blank: 0.04, perfect: true },
+    impossible: { pools: [2, 3], min: 1, lean: { 2: 0.7, 3: 1.4 }, deep: 3, blank: 0, perfect: true },
+  };
+  LEVELS.fan = LEVELS.normal;       // the names these two levels had before the slider
+  LEVELS.expert = LEVELS.hard;
+  const levelOf = (level) => LEVELS[level] || LEVELS.normal;
+  const MIN_ANSWERS = {};
+  const BLANK = {};
+  Object.keys(LEVELS).forEach((k) => { MIN_ANSWERS[k] = LEVELS[k].min; BLANK[k] = LEVELS[k].blank; });
   const pairOk = (a, b, min) => a !== b && !trivial(a, b) && answers(a, b).length >= min;
 
-  function weighted(list, rnd) {
+  function weighted(list, rnd, lean) {
+    const w = (h) => h.weight * ((lean && lean[h.pool]) || 1);
     let total = 0;
-    list.forEach((h) => { total += h.weight; });
+    list.forEach((h) => { total += w(h); });
     let r = rnd() * total;
-    for (const h of list) { r -= h.weight; if (r <= 0) return h; }
+    for (const h of list) { r -= w(h); if (r <= 0) return h; }
     return list[list.length - 1];
   }
 
   function gridOk(grid, level) {
-    const min = MIN_ANSWERS[level] || 2;
+    const min = levelOf(level).min;
     const all = grid.rows.concat(grid.cols);
     if (new Set(all).size !== 6) return false;
     return grid.rows.every((r) => grid.cols.every((c) => pairOk(r, c, min)));
@@ -1237,27 +1331,28 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
 
   // Random headers, retried until every one of the nine squares has enough dataset answers.
   function makeGrid(level, rnd = Math.random) {
-    const expert = level === 'expert';
-    const min = MIN_ANSWERS[level] || 2;
-    const pool = HEADERS.filter((h) => expert || h.pool === 1);
-    for (let attempt = 0; attempt < 4000; attempt += 1) {
+    const L = levelOf(level);
+    const pool = HEADERS.filter((h) => L.pools.includes(h.pool));
+    for (let attempt = 0; attempt < 6000; attempt += 1) {
       const rows = [];
       while (rows.length < 3) {
-        const h = weighted(pool, rnd);
+        const h = weighted(pool, rnd, L.lean);
         if (!rows.includes(h)) rows.push(h);
       }
-      const able = pool.filter((h) => rows.every((r) => pairOk(r, h, min)));
+      const able = pool.filter((h) => rows.every((r) => pairOk(r, h, L.min)));
       if (able.length < 3) continue;
       const cols = [];
       for (let guard = 0; cols.length < 3 && guard < 60; guard += 1) {
-        const h = weighted(able, rnd);
+        const h = weighted(able, rnd, L.lean);
         if (!cols.includes(h)) cols.push(h);
       }
       if (cols.length < 3) continue;
       const all = rows.concat(cols);
       const count = (type) => all.filter((h) => h.type === type).length;
-      // Keep it a football-club grid at heart: at least two clubs, and honours/leagues in moderation.
-      if (count('club') < 2 || count('league') > 1 || count('tag') > 2 || count('tag') + count('league') > 2) continue;
+      // Keep it a football-club grid at heart: at least two clubs, and honours, leagues and facts in moderation.
+      if (count('club') < 2 || count('league') > 1 || count('tag') > 2 || count('attr') > 2 || count('tag') + count('league') + count('attr') > 3) continue;
+      if (L.fans && all.filter((h) => h.pool >= 2).length < L.fans) continue;
+      if (L.deep && all.filter((h) => h.pool === 3).length < L.deep) continue;
       const grid = rnd() < 0.5 ? { rows, cols } : { rows: cols, cols: rows };
       if (gridOk(grid, level)) return grid;
     }
@@ -1309,6 +1404,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
 
   // Local verdict on a typed answer for a square.
   // ok | used | wrong (known player, doesn't fit) | ambiguous | unknown (not in the dataset)
+  // | unsure (doesn't fit as far as we know, but our record of the player or the fact is partial)
   function check(s, cell, text) {
     const r = resolve(text);
     if (r.many) return { kind: 'ambiguous', players: r.many };
@@ -1316,7 +1412,9 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
     const p = r.one;
     if (s.used.has(playerKey(p))) return { kind: 'used', player: p };
     const [a, b] = cellHeaders(s.grid, cell);
-    return { kind: fits(p, a) && fits(p, b) ? 'ok' : 'wrong', player: p };
+    const off = [a, b].filter((h) => !fits(p, h));
+    if (!off.length) return { kind: 'ok', player: p };
+    return { kind: off.every((h) => sure(p, h)) ? 'wrong' : 'unsure', player: p };
   }
 
   const question = (grid, cell) => {
@@ -1326,7 +1424,6 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
 
   // ---------- computer ----------
   const openAnswers = (s, cell) => cellAnswers(s.grid, cell).filter((p) => !s.used.has(playerKey(p)));
-  const BLANK = { easy: 0.5, normal: 0.28, hard: 0.1 };
 
   function cpuCell(s, level, rnd = Math.random) {
     const free = [];
@@ -1334,6 +1431,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
     if (!free.length) return -1;
     const any = () => free[Math.floor(rnd() * free.length)];
     if (level === 'easy' && rnd() < 0.55) return any();
+    if (levelOf(level).perfect) return perfectCell(s, free, rnd);
     const finish = (who) => {
       for (const line of LINES) {
         const mine = line.filter((c) => s.owner[c] === who).length;
@@ -1350,6 +1448,43 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
     const corners = [0, 2, 6, 8].filter((c) => free.includes(c));
     if (corners.length) return corners[Math.floor(rnd() * corners.length)];
     return any();
+  }
+
+  // Best square by full look-ahead (plain noughts and crosses, then squares held if the grid fills).
+  function perfectCell(s, free, rnd) {
+    const me = s.turn;
+    const board = s.owner.slice();
+    const lineWin = () => {
+      for (const l of LINES) if (board[l[0]] != null && board[l[0]] === board[l[1]] && board[l[1]] === board[l[2]]) return board[l[0]];
+      return null;
+    };
+    // Value of the position for `who`, who is about to move.
+    const value = (who, depth) => {
+      const w = lineWin();
+      if (w != null) return (w === who ? 1 : -1) * (20 - depth);
+      const empty = [];
+      for (let c = 0; c < 9; c += 1) if (board[c] == null) empty.push(c);
+      if (!empty.length) {
+        const mine = board.filter((o) => o === who).length;
+        return Math.sign(mine - (9 - mine));
+      }
+      let best = -Infinity;
+      for (const c of empty) {
+        board[c] = who;
+        best = Math.max(best, -value(1 - who, depth + 1));
+        board[c] = null;
+        if (best >= 19 - depth) break;
+      }
+      return best;
+    };
+    let top = -Infinity, picks = [];
+    for (const c of free) {
+      board[c] = me;
+      const v = -value(1 - me, 1);
+      board[c] = null;
+      if (v > top) { top = v; picks = [c]; } else if (v === top) picks.push(c);
+    }
+    return picks[Math.floor(rnd() * picks.length)];
   }
 
   // Picks a fitting player, leaning away from the household names a human would think of first.
@@ -1369,7 +1504,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
   }
 
   const Logic = {
-    PLAYERS, HEADERS, CLUBS, NATIONS, LINES, MIN_ANSWERS, BLANK, norm, within1, resolve, suggest, fits, answers, trivial, gridOk, makeGrid,
+    PLAYERS, HEADERS, CLUBS, NATIONS, LINES, LEVELS, MIN_ANSWERS, BLANK, sure, perfectCell, norm, within1, resolve, suggest, fits, answers, trivial, gridOk, makeGrid,
     newState, counts, claim, miss, pass, check, question, cellHeaders, cellAnswers, openAnswers, cpuCell, cpuAnswer, reveal, playerKey, judgedKey,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Logic;
@@ -1393,20 +1528,23 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
     accentDark: '#3ccf7c',
     players: ['Player X', 'Player O'],
     options: [
-      { id: 'level', label: 'Grid', value: 'fan', choices: [['fan', 'Fan'], ['expert', 'Expert']] },
+      { id: 'diff', label: 'Difficulty', type: 'range', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard'], ['vhard', 'Very hard'], ['impossible', 'Impossible']] },
       { id: 'timer', label: 'Timer', value: '30', choices: [['off', 'Off'], ['30', '30s'], ['60', '60s']] },
-      { id: 'cpu', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] },
     ],
     help: '<p>Every square needs a footballer who matches <b>both</b> its row and its column, for example someone who played for that club <i>and</i> that national team.</p>' +
       '<ul><li>On your turn pick an empty square, type a name and press <kbd>Enter</kbd>. Right: the square is yours. Wrong: it stays open and the turn passes.</li>' +
       '<li>Each footballer can be used only once per game. Surnames work when only one well-known player has them, and small typos are forgiven.</li>' +
       '<li>Three in a row wins. If the grid fills up, most squares wins. Running out of time or pressing <b>Pass</b> hands over the turn; four passes in a row end the game on squares held.</li>' +
       '<li>Clubs count for senior appearances (men’s or women’s team). Honours count as a player, and the women’s World Cup, Euros, Champions League and Ballon d’Or count too.</li>' +
-      '<li>Names outside the built-in list are checked online when the checker can be reached.</li>' +
+      '<li>The <b>Difficulty</b> slider sets both the grid and the computer. Easy and Normal use the biggest clubs and nations. Hard adds smaller clubs, honours and facts such as position or peak market value. Very hard and Impossible bring in deep cuts (minor clubs and nations, transfer fees, height, birth decade), switch off name suggestions, and the computer stops making mistakes.</li>' +
+      '<li>Positions, market values, fees, heights and many of the players come from the open Transfermarkt dataset, which covers players active from 2012 on.</li>' +
+      '<li>Names outside the built-in list, and answers the list can’t settle, are checked online when the checker can be reached.</li>' +
       '<li>After the game, tap any square to see some answers.</li></ul>',
     start(ctx) {
       const el = ctx.el;
-      const s = newState(makeGrid(ctx.opt.level));
+      const diff = LEVELS[ctx.opt.diff] ? ctx.opt.diff : 'normal';
+      const noHints = diff === 'vhard' || diff === 'impossible';
+      const s = newState(makeGrid(diff));
       const limit = ctx.opt.timer === 'off' ? 0 : Number(ctx.opt.timer);
       const marks = ['X', 'O'];
       let sel = null;        // square the player has picked
@@ -1423,6 +1561,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
         const t = el('div', 'footy3-head ' + cls);
         t.style.background = h.color;
         t.style.color = ink(h.color);
+        if (h.label.length > 10 && !h.label.includes(' ')) t.classList.add(h.label.length > 12 ? 'footy3-xlong' : 'footy3-long');
         t.append(el('b', '', h.label));
         if (h.sub) t.append(el('small', '', h.sub));
         return t;
@@ -1513,7 +1652,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
       function clearHints() { hints.textContent = ''; }
       function showHints() {
         clearHints();
-        if (busy || sel == null) return;
+        if (busy || sel == null || noHints) return;
         suggest(input.value).forEach((name) => {
           const b = el('button', 'footy3-hint', name);
           b.type = 'button';
@@ -1593,10 +1732,10 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
         if (!text) return;
         const cell = sel;
         const r = check(s, cell, text);
-        if (r.kind !== 'unknown') { settleLocal(cell, r, text); return; }
+        if (r.kind !== 'unknown' && r.kind !== 'unsure') { settleLocal(cell, r, text); return; }
         if (!AI_URL) {
           miss(s);
-          turnEnd('“' + text + '” isn’t on this game’s list.', 'bad');
+          turnEnd(r.kind === 'unsure' ? r.player.name + ' doesn’t fit ' + cellLabel(cell) + ' as far as this game knows.' : '“' + text + '” isn’t on this game’s list.', 'bad');
           return;
         }
         // Not in the dataset: ask the site's answer judge, with the clock stopped.
@@ -1624,7 +1763,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
         if (!ctx.alive || s.over) return;
         if (!out) {
           miss(s);
-          turnEnd('“' + text + '” wasn’t recognised (the answer checker couldn’t be reached).', 'bad', 1800);
+          turnEnd(r.kind === 'unsure' ? r.player.name + ' couldn’t be confirmed for ' + cellLabel(cell) + ' (the answer checker couldn’t be reached).' : '“' + text + '” wasn’t recognised (the answer checker couldn’t be reached).', 'bad', 1800);
           return;
         }
         if (out.valid !== true) {
@@ -1637,6 +1776,8 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
         const known = resolve(name);
         if (known.one) {
           const again = check(s, cell, known.one.name);
+          // The checker vouches for something our partial record couldn't settle.
+          if (again.kind === 'unsure') { take(cell, playerKey(known.one), known.one.name, ctx.names[s.turn]); return; }
           if (settleLocal(cell, again, name)) return;
         } else if (!s.used.has(judgedKey(name))) {
           take(cell, judgedKey(name), name, ctx.names[s.turn]);
@@ -1661,13 +1802,13 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
       }
 
       function cpuPick() {
-        const cell = cpuCell(s, ctx.opt.cpu);
+        const cell = cpuCell(s, diff);
         if (cell < 0) { pass(s); turnEnd('Computer passes.', ''); return; }
         sel = cell;
         paint();
         ctx.setStatus('Computer is thinking about ' + cellLabel(cell) + '…');
         ctx.after(1000, () => {
-          const p = Math.random() < BLANK[ctx.opt.cpu] ? null : cpuAnswer(s, cell);
+          const p = Math.random() < BLANK[diff] ? null : cpuAnswer(s, cell);
           if (!p) { pass(s); turnEnd('Computer couldn’t think of anyone for ' + cellLabel(cell) + '.', ''); return; }
           take(cell, playerKey(p), p.name, 'Computer');
         });

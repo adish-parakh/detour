@@ -96,6 +96,24 @@ button:disabled { cursor: default; opacity: .5; }
 
 .optbar { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
 .opt { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.opt-range input[type="range"] {
+  -webkit-appearance: none; appearance: none; width: 132px; height: 22px; margin: 0; background: transparent; cursor: pointer;
+}
+.opt-range input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--line) var(--fill, 0%));
+}
+.opt-range input[type="range"]::-moz-range-track { height: 6px; border-radius: 999px; background: var(--line); }
+.opt-range input[type="range"]::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--accent); }
+.opt-range input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 50%;
+  background: var(--card); border: 2px solid var(--accent); box-shadow: var(--shadow);
+}
+.opt-range input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--card); border: 2px solid var(--accent); }
+.opt-range input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 999px; }
+.opt-value { min-width: 78px; color: var(--ink); font-weight: 700; }
+.opt-range[data-step="3"] .opt-value { color: #c2410c; }
+.opt-range[data-step="4"] .opt-value { color: #d43b3b; }
 .opt select { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 5px 8px; }
 
 .players { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
