@@ -4,7 +4,7 @@
 // Secrets to set on the Worker:  GROQ_KEY and/or GEMINI_KEY (each has its own free allowance)
 // Optional plain variable:       ALLOW (comma-separated extra origins)
 
-const ORIGINS = ['https://adish-parakh.github.io', 'http://localhost:4180', 'http://127.0.0.1:4180', 'http://localhost:8765', 'http://127.0.0.1:8765'];
+const ORIGINS = ['https://more-minotaur.github.io', 'https://adish-parakh.github.io', 'http://localhost:4180', 'http://127.0.0.1:4180', 'http://localhost:8765', 'http://127.0.0.1:8765'];
 
 const THEMES = [
   'world geography', 'cities and landmarks', 'food and drink', 'cooking and ingredients', 'animals', 'plants and nature',
