@@ -21,12 +21,12 @@
     return a;
   }
 
-  function newGame(rng = Math.random) {
+  function newGame(rng = Math.random, first = 0) {
     const deck = shuffle(Array.from({ length: 52 }, (_, i) => i), rng);
     return {
       hands: [deck.slice(0, 26), deck.slice(26)],
       pile: [],
-      turn: 0,        // who plays next (or who just played, while phase is 'respond')
+      turn: first,    // who plays next (or who just played, while phase is 'respond')
       need: 0,        // rank index that must be claimed this turn
       phase: 'play',  // 'play' | 'respond' | 'over'
       last: null,     // { player, cards, rank } waiting for the opponent's answer
@@ -197,6 +197,7 @@
     accent: '#b4472f',
     accentDark: '#ec8d73',
     players: ['Player 1', 'Player 2'],
+    firstMove: true,
     options: [
       { id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] },
     ],
@@ -218,7 +219,7 @@
 
   function start(ctx) {
     const el = ctx.el;
-    const st = newGame();
+    const st = newGame(Math.random, ctx.first);
     const ai = ctx.cpu ? makeAi(ctx.opt.level) : null;
     let viewer = ctx.cpu ? 0 : null; // whose hand is on screen; null while the device changes hands
     let waiting = false;             // the computer is busy, so buttons are off
@@ -457,21 +458,28 @@
         return;
       }
       if (ctx.isCpu(p)) {
-        waiting = true;
-        render();
-        ctx.setTurn(p);
-        ctx.setStatus('Computer is choosing cards…');
-        // Leave a moment to read the turned-over cards.
-        ctx.after(ev.called ? 2000 : 900, () => { waiting = false; doPlay(ai.choosePlay(viewFor(1))); });
+        cpuPlay(ev.called ? 2000 : 900); // leave a moment to read the turned-over cards
       } else {
         render();
         promptPlay();
       }
     }
 
-    if (ctx.cpu) {
+    function cpuPlay(delay) {
+      waiting = true;
       render();
-      promptPlay();
+      ctx.setTurn(1);
+      ctx.setStatus('Computer is choosing cards…');
+      ctx.after(delay, () => { waiting = false; doPlay(ai.choosePlay(viewFor(1))); });
+    }
+
+    if (ctx.cpu) {
+      // The computer may lead (ctx.first); in other modes ctx.first is always 0.
+      if (ctx.isCpu(st.turn)) cpuPlay(900);
+      else {
+        render();
+        promptPlay();
+      }
     } else {
       ctx.setTurn(0);
       const first = ctx.online

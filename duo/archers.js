@@ -162,6 +162,7 @@
     accentDark: '#e2aa4f',
     players: ['Rose', 'Blue'],
     keys: true,
+    firstMove: true,
     options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] }],
     logic,
     help:
@@ -194,7 +195,7 @@
       const stuck = [];             // arrows left in the ground or in an archer
       const pops = [];              // floating damage text
       const fall = [0, 0];
-      let turn = 0, wind = 0, phase = 'aim', flight = null, drag = null, cpuMove = null, cpuShots = 0;
+      let turn = ctx.first, wind = 0, phase = 'aim', flight = null, drag = null, cpuMove = null, cpuShots = 0;
       let preview = null, textScale = 1;
 
       // Canvas text is drawn in logical pixels; keep it readable when the canvas is shrunk on a phone.

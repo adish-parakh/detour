@@ -553,6 +553,7 @@
 
   window.Duo.init({
     id: 'pool', title: 'Pool',
+    firstMove: true,
     accent: '#1f7a5a', accentDark: '#35b98c',
     players: ['Player 1', 'Player 2'],
     options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard'], ['expert', 'Expert'], ['master', 'Master']] }],
@@ -572,6 +573,7 @@
         muted: read('--muted', '#646d7a'), p: [read('--p0', '#d1478b'), read('--p1', '#3566e0')],
       };
       const s = newGame(Math.random);
+      s.turn = ctx.first; // whoever moves first breaks, with ball in hand behind the line
       const names = ctx.names;
       const you = (i) => names[i] === 'You';
       const poss = (i) => (you(i) ? 'Your' : names[i] + '’s');
@@ -1039,7 +1041,7 @@
         draw();
       });
 
-      ctx.setStatus(ctx.isCpu(s.turn) ? 'Computer to break.' : verb(0, 'break', 'breaks') + '. ' + AIM_HINT + ' You can move the cue ball behind the line first.');
+      ctx.setStatus(ctx.isCpu(s.turn) ? 'Computer to break.' : verb(s.turn, 'break', 'breaks') + '. ' + AIM_HINT + ' You can move the cue ball behind the line first.');
       nextTurn();
     },
   });

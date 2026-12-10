@@ -624,7 +624,8 @@
       { id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] },
       { id: 'flip', label: 'Flip board (2 players)', value: 'off', choices: [['off', 'Off'], ['on', 'Each turn']] },
     ],
-    help: '<p>Checkmate the enemy king. White moves first; against the computer you play White.</p>' +
+    firstMove: true,
+    help: '<p>Checkmate the enemy king. White moves first; against the computer you play White, or Black when the computer starts.</p>' +
       '<ul><li>Tap a piece to see where it can go, then tap a dot to move it there. Tap elsewhere to cancel.</li>' +
       '<li>All the usual rules apply: castling (move the king two squares), en passant, and promotion — ' +
       'you choose the new piece when a pawn reaches the last rank.</li>' +
@@ -636,6 +637,9 @@
     start(ctx) {
       Engine.reset();
       const flipOn = !ctx.cpu && ctx.opt.flip === 'on';
+      // White always moves first, so when the computer starts it plays White and you play Black.
+      // Seats (0 = you / player one) and colours then differ: seat() turns a colour into its seat.
+      const seat = (colour) => colour ^ ctx.first;
       const log = [];       // every move played, for undo, last-move marks and captured pieces
       let moves = Engine.legalMoves();
       let sel = -1;         // selected square, or -1
@@ -688,7 +692,8 @@
 
       function render() {
         const turn = Engine.side();
-        const flipped = flipOn && turn === BLACK;
+        // Black at the bottom when flipping for Black's turn, or when you play Black.
+        const flipped = flipOn ? turn === BLACK : seat(BLACK) === 0;
         const last = log.length ? log[log.length - 1] : -1;
         const lastFrom = last < 0 ? -1 : last & 127, lastTo = last < 0 ? -1 : (last >> 7) & 127;
         const checkSq = Engine.inCheck() ? Engine.king(turn) : -1;
@@ -718,9 +723,9 @@
         // Each tray sits beside the player it belongs to.
         fillTray(flipped ? trayTop : trayBottom, WHITE);
         fillTray(flipped ? trayBottom : trayTop, BLACK);
-        const lead = material[0] - material[1];
-        ctx.setScore(0, lead > 0 ? '+' + lead : lead === 0 ? '=' : '');
-        ctx.setScore(1, lead < 0 ? '+' + -lead : lead === 0 ? '=' : '');
+        const lead = material[WHITE] - material[BLACK];
+        ctx.setScore(seat(WHITE), lead > 0 ? '+' + lead : lead === 0 ? '=' : '');
+        ctx.setScore(seat(BLACK), lead < 0 ? '+' + -lead : lead === 0 ? '=' : '');
         undoBtn.disabled = busy || ctx.over || log.length < (ctx.cpu ? 2 : 1);
       }
 
@@ -753,7 +758,7 @@
       }
 
       function tap(i) {
-        if (ctx.over || busy || promo || ctx.isCpu(Engine.side())) return;
+        if (ctx.over || busy || promo || ctx.isCpu(seat(Engine.side()))) return;
         const sq = cellSq[i];
         if (sel >= 0) {
           const cands = moves.filter((m) => (m & 127) === sel && ((m >> 7) & 127) === sq);
@@ -785,17 +790,18 @@
       // Called whenever the position has changed: repaint, then end the game, ask the computer or wait for a tap.
       function next() {
         moves = Engine.legalMoves();
-        const turn = Engine.side();
+        const turn = seat(Engine.side());
         const result = Engine.outcome(moves);
         render();
         if (result) {
           ctx.setTurn(null);
+          const winner = result.winner == null ? null : seat(result.winner);
           let text = DRAW_TEXT[result.type];
           if (result.type === 'checkmate') {
-            text = 'Checkmate — ' + (ctx.cpu ? (result.winner === 0 ? 'you win!' : 'the computer wins.') : ctx.names[result.winner] + ' wins!');
+            text = 'Checkmate — ' + (ctx.cpu ? (winner === 0 ? 'you win!' : 'the computer wins.') : ctx.names[winner] + ' wins!');
           }
           ctx.setStatus(result.type === 'checkmate' ? 'Checkmate.' : 'Draw.');
-          ctx.end({ winner: result.winner, text });
+          ctx.end({ winner, text });
           render(); // the Undo button is off once the game is over
           return;
         }

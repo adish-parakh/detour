@@ -239,6 +239,7 @@
     accent: '#1f7a5a',
     accentDark: '#3cc79c',
     options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] }],
+    firstMove: true,
     help: '<p>Place a disc so that one or more of your opponent’s discs are trapped in a straight line between the new disc and another of yours. Every trapped disc flips to your colour.</p>' +
       '<ul><li>You must flip at least one disc. Faint dots show where you can play.</li>' +
       '<li>If you have no move, your turn is passed automatically.</li>' +
@@ -247,7 +248,9 @@
     start(ctx) {
       const el = ctx.el;
       const b = Logic.create();
-      let turn = 0;
+      // Either side may open: with seat 2 first the start is just the mirror image, so the
+      // board and colours stay as they are. prompt() below starts the computer if it moves first.
+      let turn = ctx.first;
       let locked = true;
       let over = false;
       let last = -1;

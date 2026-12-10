@@ -119,10 +119,11 @@
   const BLINDS = [[10, 20], [15, 30], [25, 50], [40, 80], [60, 120], [100, 200], [150, 300], [200, 400], [300, 600], [500, 1000]];
   const blindsFor = (handNo) => BLINDS[Math.min(BLINDS.length - 1, Math.floor((handNo - 1) / HANDS_PER_LEVEL))];
 
-  function newMatch() {
+  // `button` deals the first hand, so it posts the small blind and acts first; it swaps every hand after.
+  function newMatch(button = 0) {
     return {
       stacks: [START_STACK, START_STACK],
-      button: 0,
+      button,
       handNo: 0,
       // Public tendencies the computer may use to adjust (never hole cards).
       stats: [0, 1].map(() => ({ hands: 0, shoves: 0, postActs: 0, postAggr: 0 })),
@@ -504,6 +505,7 @@
     accent: '#1f7a5a',
     accentDark: '#3fbf93',
     players: ['Player 1', 'Player 2'],
+    firstMove: true,
     options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] }],
     help:
       '<p>Heads-up no-limit Texas hold\'em. Both players start with 1000 chips; the match ends when one player has them all.</p>' +
@@ -519,7 +521,7 @@
     start(ctx) {
       const el = ctx.el;
       const names = ctx.names;
-      const m = newMatch();
+      const m = newMatch(ctx.first);
       let h = null;
       let viewer = ctx.cpu ? 0 : null; // whose hole cards are face up on screen
       let tags = ['', '']; // last action shown beside each seat

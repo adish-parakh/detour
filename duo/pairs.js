@@ -115,6 +115,7 @@
 
   Duo.init({
     id: 'pairs', title: 'Pairs',
+    firstMove: true,
     accent: '#c2571f', accentDark: '#f08a4b',
     players: ['Pink', 'Blue'],
     options: [
@@ -131,6 +132,7 @@
       const el = ctx.el;
       const [cols, count] = SIZES[ctx.opt.size] || SIZES['4x5'];
       const g = Rules.game(Rules.deck(count / 2));
+      g.turn = ctx.first; // (g.first is the face-up card, not who starts)
       const mem = ctx.cpu ? Rules.memory(ctx.opt.level) : null;
       let busy = false; // two unmatched cards are on show
 
@@ -220,8 +222,9 @@
 
       ctx.setScore(0, 0);
       ctx.setScore(1, 0);
-      ctx.setTurn(0);
+      ctx.setTurn(g.turn);
       ctx.setStatus(turnText());
+      next(); // the computer may have been given the first turn
     },
   });
 })();

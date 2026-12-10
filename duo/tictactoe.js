@@ -227,6 +227,7 @@
       { id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] },
       { id: 'size', label: 'Board', value: '3', choices: [['3', '3 × 3'], ['5', '5 × 5, four in a row']] },
     ],
+    firstMove: true,
     help: '<p>Take turns marking an empty square. Crosses go first.</p>' +
       '<ul><li>On the 3 × 3 board, three of your marks in a row, column or diagonal wins.</li>' +
       '<li>On the 5 × 5 board you need four in a line.</li>' +
@@ -237,7 +238,9 @@
       const g = GAMES[ctx.opt.size] || GAMES[3];
       const b = Logic.create(g);
       const n = g.n;
-      let turn = 0;
+      // Crosses always go first, so whoever starts draws crosses; seat colours stay put.
+      const shape = (p) => p ^ ctx.first;
+      let turn = ctx.first;
       let locked = true;
       let over = false;
 
@@ -271,7 +274,7 @@
         ctx.setTurn(turn);
         locked = ctx.isCpu(turn);
         if (locked) delete board.dataset.turn; else board.dataset.turn = String(turn);
-        if (ctx.cpu) ctx.setStatus(turn === 0 ? 'Your turn — you are crosses.' : 'Computer is thinking…');
+        if (ctx.cpu) ctx.setStatus(turn === 0 ? 'Your turn — you are ' + (shape(0) ? 'noughts.' : 'crosses.') : 'Computer is thinking…');
         else ctx.setStatus(ctx.names[turn] + ' to play.');
         if (locked) {
           ctx.after(500, () => {
@@ -285,9 +288,9 @@
         if (over || b[i]) return;
         const p = turn;
         b[i] = p + 1;
-        cells[i].innerHTML = MARKS[p];
+        cells[i].innerHTML = MARKS[shape(p)];
         cells[i].classList.add('tictactoe-p' + p);
-        cells[i].setAttribute('aria-label', label(i, p === 0 ? 'cross' : 'nought'));
+        cells[i].setAttribute('aria-label', label(i, shape(p) ? 'nought' : 'cross'));
         cells[i].setAttribute('aria-disabled', 'true');
         const won = Logic.winner(g, b);
         if (won || !Logic.empties(b).length) {

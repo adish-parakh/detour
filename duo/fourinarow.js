@@ -200,6 +200,7 @@
     accent: '#b9641a',
     accentDark: '#f0a94a',
     options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] }],
+    firstMove: true,
     help: '<p>Take turns dropping a disc into a column. It falls to the lowest free space.</p>' +
       '<ul><li>The first to line up four of their discs in a row, column or diagonal wins.</li>' +
       '<li>If the board fills up first, it is a draw.</li>' +
@@ -207,7 +208,7 @@
     start(ctx) {
       const el = ctx.el;
       const s = Logic.create();
-      let turn = 0;
+      let turn = ctx.first; // prompt() below starts the computer if it moves first
       let locked = true;
       let over = false;
       const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;

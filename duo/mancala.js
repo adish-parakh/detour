@@ -115,11 +115,12 @@
 
   Duo.init({
     id: 'mancala', title: 'Mancala',
+    firstMove: true,
     accent: '#9a5b2c', accentDark: '#d9a066',
     players: ['Pink', 'Blue'],
     options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] }],
-    help: '<p>Each side has six pits of four seeds and a store. The first player owns the bottom row and the store '
-      + 'it leads to; the second owns the top row.</p><ul>'
+    help: '<p>Each side has six pits of four seeds and a store. Pink (or you, against the computer) owns the bottom row '
+      + 'and the store it leads to; the other player owns the top row.</p><ul>'
       + '<li>Tap one of your pits to pick up its seeds and sow them one by one, counter-clockwise, into the following pits '
       + 'and your own store (never your opponent\'s store).</li>'
       + '<li>Last seed in <strong>your store</strong>: take another turn.</li>'
@@ -129,6 +130,7 @@
     start(ctx) {
       const el = ctx.el;
       const s = Rules.create();
+      s.turn = ctx.first; // rows and stores stay with their seats; only who sows first changes
       const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const board = el('div', 'mc-board');
       const cells = [];
@@ -230,9 +232,10 @@
         if (ctx.isCpu(s.turn)) ctx.after(650, () => go(Rules.choose(s, ctx.opt.level)));
       }
 
-      ctx.setTurn(0);
+      ctx.setTurn(s.turn);
       ctx.setStatus(turnText());
       paint(s.b, -1);
+      if (ctx.isCpu(s.turn)) ctx.after(650, () => go(Rules.choose(s, ctx.opt.level))); // the computer was given the first move
     },
   });
 })();

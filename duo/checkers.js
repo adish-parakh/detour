@@ -239,7 +239,8 @@
     accentDark: '#f0796d',
     players: ['Player 1', 'Player 2'],
     options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] }],
-    help: '<p>Take all of your opponent’s pieces, or leave them with no move. The player at the bottom moves first.</p>' +
+    firstMove: true,
+    help: '<p>Take all of your opponent’s pieces, or leave them with no move. The player at the bottom moves first, unless you let the computer start.</p>' +
       '<ul><li>Tap one of your pieces, then tap a highlighted square to move it there.</li>' +
       '<li>Men move one square diagonally forward. A man that reaches the far row is crowned a king and its turn ends; kings move one square in any diagonal direction.</li>' +
       '<li>Capture by jumping over a neighbouring enemy piece onto the empty square behind it. <b>Captures are compulsory</b> — ' +
@@ -249,6 +250,9 @@
 
     start(ctx) {
       const s = newState();
+      // The start position is the same turned round, so the top side can simply open; the
+      // board stays the right way up. next() below starts the computer if it moves first.
+      s.turn = ctx.first;
       let moves = legalMoves(s);
       let sel = -1;        // square the chosen piece started on, or -1
       let prefix = [];     // landings tapped so far in a multi-jump

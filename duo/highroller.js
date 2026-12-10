@@ -9,9 +9,11 @@
     const EDGE = 0.97; // every mini-game returns about 97% of the stake on average
     const ORDER = ['mines', 'crash', 'plinko', 'dice', 'blackjack'];
 
-    const newMatch = (turnsEach, game) => ({
-      stacks: [START, START], turn: 0, turnsEach, game, history: [[], []], over: false, winner: null, bust: null,
+    // first: the player who takes turn 0 (the computer may open in vs Computer).
+    const newMatch = (turnsEach, game, first = 0) => ({
+      stacks: [START, START], turn: 0, first, turnsEach, game, history: [[], []], over: false, winner: null, bust: null,
     });
+    const mover = (m) => (m.turn + m.first) % 2;
     // In a mix the game changes once per pair of turns, so both players face the same one.
     const gameFor = (m) => (m.game === 'mix' ? ORDER[Math.floor(m.turn / 2) % ORDER.length] : m.game);
     const payout = (stake, mult) => Math.round(stake * mult);
@@ -210,8 +212,8 @@
           if (game === 'crash') plan.cash = Math.min(100, Math.ceil(need * 100) / 100);
           if (game === 'dice') plan.n = Math.max(5, Math.min(95, Math.floor((EDGE * 100) / need)));
         }
-      } else if (deficit < 0 && left === 1 && p === 1) {
-        stake = MIN; // last turn and already ahead: risk as little as the rules allow
+      } else if (deficit < 0 && m.turn === m.turnsEach * 2 - 1) {
+        stake = MIN; // the match's very last turn and already ahead: risk as little as the rules allow
         plan.safe = true;
       } else {
         stake = Math.round(stake / 10) * 10;
@@ -244,7 +246,7 @@
       return { staked: stake * st.factor, pay: payout(stake * st.factor, st.mult) };
     }
 
-    return { MIN, START, EDGE, ORDER, newMatch, gameFor, payout, clampStake, commit, settle, mines, crash, plinko, dice, bj, cpuPlan, cpuMinesCash, cpuMinesTile, autoRound };
+    return { MIN, START, EDGE, ORDER, newMatch, mover, gameFor, payout, clampStake, commit, settle, mines, crash, plinko, dice, bj, cpuPlan, cpuMinesCash, cpuMinesTile, autoRound };
   })();
 
   if (typeof module !== 'undefined' && module.exports) module.exports = L;
@@ -264,6 +266,7 @@
     accent: '#a86a12',
     accentDark: '#e3b04b',
     players: ['Player 1', 'Player 2'],
+    firstMove: true,
     options: [
       { id: 'game', label: 'Game', value: 'mix', choices: [['mix', 'Mix'], ['mines', 'Mines'], ['crash', 'Crash'], ['plinko', 'Peg Drop'], ['dice', 'Dice'], ['blackjack', 'Blackjack']] },
       { id: 'turns', label: 'Turns each', value: '10', choices: [['6', '6'], ['10', '10'], ['15', '15']] },
@@ -284,7 +287,7 @@
     start(ctx) {
       const el = ctx.el;
       const rng = Math.random; // the one source of randomness
-      const m = L.newMatch(Number(ctx.opt.turns), ctx.opt.game);
+      const m = L.newMatch(Number(ctx.opt.turns), ctx.opt.game, ctx.first);
       const css = getComputedStyle(document.documentElement);
       const v = (n) => css.getPropertyValue(n).trim();
       const colors = { ink: v('--ink'), muted: v('--muted'), line: v('--line'), card: v('--card'), accent: v('--accent'), p: [v('--p0'), v('--p1')], win: '#1f9d63', lose: '#d24545' };
@@ -325,7 +328,7 @@
       const QUICK = [['10', () => 10], ['50', () => 50], ['100', () => 100], ['½', (s) => Math.floor(s / 2)], ['Max', (s) => s]];
       const quickBtns = QUICK.map(([text, fn]) => {
         const b = btn('ghost', text);
-        b.addEventListener('click', () => setStake(fn(m.stacks[m.turn % 2])));
+        b.addEventListener('click', () => setStake(fn(m.stacks[L.mover(m)])));
         quick.append(b);
         return b;
       });
@@ -354,13 +357,13 @@
       let stake = L.MIN;
       const lastStake = [50, 50];
       function setStake(value) {
-        const stack = m.stacks[m.turn % 2];
+        const stack = m.stacks[L.mover(m)];
         stake = L.clampStake(value, stack);
         slider.value = String(stake);
         stakeVal.textContent = String(stake);
       }
       slider.addEventListener('input', () => {
-        const stack = m.stacks[m.turn % 2];
+        const stack = m.stacks[L.mover(m)];
         const s = Number(slider.value);
         setStake(s + 10 > stack ? stack : s); // the top of the slider means everything
       });
@@ -827,7 +830,7 @@
       // ----- match loop -----
       async function run() {
         while (!m.over) {
-          const p = m.turn % 2;
+          const p = L.mover(m);
           const game = L.gameFor(m);
           const bot = ctx.isCpu(p);
           ctx.setTurn(p);

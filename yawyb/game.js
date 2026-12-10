@@ -99,7 +99,18 @@ var YawybRules = (() => {
     return { p: target, clues, options: shuffle(others.concat(target), rnd) };
   }
 
-  return { POINTS, MAX_CLUES, OPTIONS, worth, shuffle, category, pickClues, fits, decoys, deal };
+  // A typed guess checked on this device: 'right' when it names every topic word of the category
+  // and little else, 'close' when it shares some, otherwise 'wrong'. The AI judge, when it can be
+  // reached, has the final say; this is the fallback and the quick path for exact answers.
+  function localGuess(target, text) {
+    const want = topic(target.q), got = topic(text);
+    if (!want.size || !got.size) return 'wrong';
+    const hit = [...want].filter((w) => got.has(w)).length;
+    if (hit === want.size && got.size === want.size) return 'right';
+    return hit ? 'close' : 'wrong';
+  }
+
+  return { POINTS, MAX_CLUES, OPTIONS, worth, shuffle, category, pickClues, fits, decoys, deal, topic, localGuess };
 })();
 
 // ---------- the game ----------
@@ -112,7 +123,8 @@ var YawybRules = (() => {
   const R = YawybRules;
   const TIERS = E.TIERS;
   const ROUNDS = 6;           // a solo game; with two players it is 3 or 6 each
-  const CLUE_SECONDS = 7;     // how long a clue stands before the next one turns over by itself
+  // How long a clue stands before the next one turns over by itself; typing takes longer than picking.
+  const CLUE_SECONDS = { type: 15, pick: 10 };
   const STORE = 'yawyb.v1.';
   const NAMES = ['Player 1', 'Player 2'];
 
@@ -231,6 +243,8 @@ var YawybRules = (() => {
   let auto = store.get('auto', true);                       // clues turn over by themselves
   let players = store.get('players', 1) === 2 ? 2 : 1;
   let each = store.get('each', 3) === 6 ? 6 : 3;            // rounds each in a two-player game
+  let mode = store.get('mode', 'type') === 'pick' ? 'pick' : 'type';   // type the category, or pick from eight
+  const secs = () => CLUE_SECONDS[mode];
   let game = null;       // { players, rounds: [{ p, clues, options, turn, shown, out, done, points, how }], i, scores }
   let ticker = 0;
   let onKey = null;      // the round on screen listens for 1–8 and N through this
@@ -288,18 +302,21 @@ var YawybRules = (() => {
     const meta = el('p', { class: 'meta' });
     function paintMeta() {
       meta.textContent = (players === 2 ? `${each * 2} rounds, taking turns on this device` : `${ROUNDS} rounds`) +
-        ` · up to ${R.MAX_CLUES} clues a round` + (s.plays ? ` · best ${s.best}` : '');
+        ` · up to ${R.MAX_CLUES} clues a round, a new one every ${secs()}s` + (mode === 'type' && AI_URL ? ' · guesses checked by AI' : '') + (s.plays ? ` · best ${s.best}` : '');
     }
     paintMeta();
     show('home',
       el('div', { class: 'eyebrow', text: 'Byway in reverse' }),
       el('h2', { text: 'Here are the answers. What was the question?' }),
-      el('p', { class: 'lede', text: 'Each round hides a category. Its answers turn over one at a time, the most obscure first and the giveaway last. Pick the category from eight. The fewer clues you needed, the more you score.' }),
+      el('p', { class: 'lede', text: 'Each round hides a category. Its answers turn over one at a time, the most obscure first and the giveaway last. Type what you think the category is (or pick it from eight). The fewer clues you needed, the more you score.' }),
       scale(),
       el('div', { class: 'settings' },
         el('div', { class: 'setting' },
           el('span', { text: 'Players' }),
           seg('Players', [[1, '1 player'], [2, '2 players']], players, (v) => { players = v; store.set('players', v); eachRow.hidden = v !== 2; paintMeta(); })),
+        el('div', { class: 'setting' },
+          el('span', { text: 'Answer' }),
+          seg('How to answer', [['type', 'Type it'], ['pick', 'Pick from 8']], mode, (v) => { mode = v; store.set('mode', v); paintPace(); paintMeta(); })),
         eachRow),
       el('div', { class: 'cta' },
         el('button', { type: 'button', class: 'primary', id: 'startBtn', text: 'Start', onclick: start })),
@@ -316,7 +333,7 @@ var YawybRules = (() => {
     const pool = BANK.concat(extra);
     game = {
       players, i: 0, scores: [0, 0], over: false,
-      rounds: list.map((p, i) => ({ ...R.deal(p, pool, list), turn: players === 2 ? i % 2 : 0, shown: 0, out: new Set(), done: false, points: 0, how: '' })),
+      rounds: list.map((p, i) => ({ ...R.deal(p, pool, list), mode, turn: players === 2 ? i % 2 : 0, shown: 0, out: new Set(), tried: new Set(), judging: false, said: '', done: false, points: 0, how: '' })),
     };
     prepare();   // the next game's fresh questions are written while this one is played
     if (game.players === 2) handover(); else round();
@@ -345,15 +362,21 @@ var YawybRules = (() => {
     const clock = el('div', { class: 'clock', 'aria-hidden': 'true' }, el('div', { class: 'track' }, fill));
     const nextBtn = el('button', { type: 'button', class: 'ghost big', id: 'clueBtn', onclick: () => { if (turn()) say.textContent = ''; } },
       'Next clue', el('kbd', { text: 'N' }));
-    const options = r.options.map((p, n) => el('button', { type: 'button', class: 'opt', onclick: () => pick(n) },
+    const typing = r.mode === 'type';
+    const options = typing ? [] : r.options.map((p, n) => el('button', { type: 'button', class: 'opt', onclick: () => pick(n) },
       el('span', { class: 'key', 'aria-hidden': 'true', text: String(n + 1) }),
       el('span', { class: 'lab', text: R.category(p.q) })));
+    const input = el('input', { type: 'text', class: 'guess-in', placeholder: 'Type the category, e.g. “flightless birds”', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '80', 'aria-label': 'Your guess at the category' });
+    const guessBtn = el('button', { type: 'submit', class: 'primary', text: 'Guess' });
+    const form = el('form', { class: 'guess', onsubmit: (e) => { e.preventDefault(); guess(); } }, input, guessBtn);
+    let paused = 0;      // ms left on the clock while a guess is being judged
+    let end = 0;
 
     function paint() {
       const last = r.shown >= r.clues.length;
       worthNow.textContent = String(R.worth(r.shown));
       count.textContent = `Clue ${r.shown} of ${r.clues.length}`;
-      nextBtn.disabled = last;
+      nextBtn.disabled = last || r.judging;
       clock.hidden = !auto || last;
     }
 
@@ -368,14 +391,16 @@ var YawybRules = (() => {
     }
 
     // The clock that turns clues over. It starts again with every clue and stops after the last.
-    function wind() {
+    // `left` resumes a clock that was paused part-way.
+    function wind(left) {
       clearInterval(ticker);
-      fill.style.transform = 'scaleX(1)';
-      if (!auto || r.shown >= r.clues.length) return;
-      const limit = CLUE_SECONDS * 1000;
-      const end = performance.now() + limit;
+      if (!auto || r.shown >= r.clues.length) { fill.style.transform = 'scaleX(1)'; return; }
+      const limit = secs() * 1000;
+      end = performance.now() + (left || limit);
+      fill.style.transform = `scaleX(${(left || limit) / limit})`;
       ticker = setInterval(() => {
-        if (document.querySelector('dialog[open]')) return;   // the clue waits while the help is being read
+        // The clue waits while the help is open or a guess is being judged.
+        if (document.querySelector('dialog[open]')) { end += 100; return; }
         const left = end - performance.now();
         if (left <= 0) { turn(); return; }
         fill.style.transform = `scaleX(${left / limit})`;
@@ -396,6 +421,48 @@ var YawybRules = (() => {
       if (open) open.focus({ preventScroll: true });
     }
 
+    // A typed guess: an exact match is settled here, anything else goes to the AI judge with the
+    // clock stopped. A wrong guess costs a clue like a wrong pick; a close one costs nothing.
+    async function guess() {
+      const text = input.value.trim();
+      if (r.done || r.judging || !text) return;
+      if (r.tried.has(text.toLowerCase())) { say.textContent = 'You already tried that.'; return; }
+      r.tried.add(text.toLowerCase());
+      let verdict = R.localGuess(r.p, text);
+      if (verdict !== 'right' && AI_URL) {
+        r.judging = true;
+        paused = Math.max(0, end - performance.now());
+        clearInterval(ticker);
+        input.disabled = guessBtn.disabled = true;
+        paint();
+        say.replaceChildren('Checking “', el('b', { text }), '”…');
+        try {
+          const res = await fetch(AI_URL + '/guess', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(12000),
+            body: JSON.stringify({ q: r.p.q, note: r.p.note, clues: r.clues.slice(0, r.shown).map((c) => c.name), guess: text }),
+          });
+          if (!res.ok) throw new Error('judge ' + res.status);
+          const out = await res.json();
+          if (['right', 'close', 'wrong'].includes(out.verdict)) verdict = out.verdict;
+        } catch { /* the check on this device stands */ }
+        r.judging = false;
+        if (!game || game.rounds[game.i] !== r) return;   // the player left the round meanwhile
+        input.disabled = guessBtn.disabled = false;
+      }
+      if (r.done) return;
+      if (verdict === 'right') { r.said = text; finish(R.worth(r.shown), 'solved'); return; }
+      input.value = '';
+      input.focus({ preventScroll: true });
+      if (verdict === 'close') {
+        paint();
+        wind(paused);
+        say.replaceChildren(el('b', { text: '“' + text + '”' }), ' is close, but not quite: try a little broader or narrower. No clue lost.');
+        return;
+      }
+      if (!turn()) { finish(0, 'wrong'); return; }
+      say.replaceChildren(el('b', { text: '“' + text + '”' }), ` is not it. That cost a clue: the round is now worth ${R.worth(r.shown)}.`);
+    }
+
     function finish(points, how) {
       clearInterval(ticker);
       r.done = true;
@@ -412,22 +479,24 @@ var YawybRules = (() => {
       el('div', { class: 'worth' }, el('div', null, 'Worth ', worthNow), count),
       clues,
       el('div', { class: 'pace' }, nextBtn, clock),
+      typing ? form : null,
       say,
-      el('div', { class: 'opts', role: 'group', 'aria-label': 'Categories to choose from' }, options),
+      typing ? null : el('div', { class: 'opts', role: 'group', 'aria-label': 'Categories to choose from' }, options),
       el('div', { class: 'under' },
         el('button', { type: 'button', class: 'linkish', text: 'Quit game', onclick: home }),
         el('button', { type: 'button', class: 'linkish', text: 'Give up this round', onclick: () => finish(0, 'gave up') })),
     );
     onKey = (key) => {
+      if (r.judging) return false;
       if (key === 'n') { if (turn()) say.textContent = ''; return true; }
       const n = '12345678'.indexOf(key);
       if (n >= 0 && n < options.length) { pick(n); return true; }
       return false;
     };
     turn();
-    nextBtn.focus({ preventScroll: true });
+    (typing ? input : nextBtn).focus({ preventScroll: true });
     // Kept on the round so the header's clue switch can act on the round in play.
-    r.repace = () => { paint(); wind(); };
+    r.repace = () => { paint(); if (!r.judging) wind(); };
   }
 
   function reveal() {
@@ -446,7 +515,7 @@ var YawybRules = (() => {
         el('div', { class: 'what' },
           el('div', { class: 'how', text: solved ? (r.shown === 1 ? 'Got it from the first clue' : `Got it in ${r.shown} clues`) : r.how === 'gave up' ? 'Given up' : 'Out of clues' }),
           el('div', { class: 'cat', text: R.category(r.p.q) }),
-          el('div', { class: 'why', text: `The question was “${r.p.q}”, and it has ${r.p.answers.length} answers on Byway's list.` }))),
+          el('div', { class: 'why', text: (r.said && r.said.toLowerCase() !== R.category(r.p.q).toLowerCase() ? `You said “${r.said}”. ` : '') + `The question was “${r.p.q}”, and it has ${r.p.answers.length} answers on Byway's list.` }))),
       el('h3', { class: 'sub', text: 'The clues, rarest first' }),
       el('ol', { class: 'clues all' }, r.clues.map((c, i) => el('li', { class: 't' + c.tier + (i < r.shown ? '' : ' unseen'), title: TIERS[c.tier].name },
         el('span', { text: c.name }), el('small', { text: TIERS[c.tier].name })))),
@@ -516,9 +585,9 @@ var YawybRules = (() => {
 
   function paintPace() {
     const b = $('#paceBtn');
-    b.textContent = auto ? `Clues: every ${CLUE_SECONDS}s` : 'Clues: on tap';
+    b.textContent = auto ? `Clues: every ${secs()}s` : 'Clues: on tap';
     b.setAttribute('aria-pressed', String(auto));
-    b.title = auto ? 'Switch to turning clues over yourself' : `Switch to a new clue every ${CLUE_SECONDS} seconds`;
+    b.title = auto ? 'Switch to turning clues over yourself' : `Switch to a new clue every ${secs()} seconds`;
   }
 
   $('#paceBtn').addEventListener('click', () => {
@@ -537,6 +606,7 @@ var YawybRules = (() => {
 
   document.addEventListener('keydown', (e) => {
     if (!onKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || document.querySelector('dialog[open]')) return;
+    if (e.target.closest && e.target.closest('input, textarea')) return;   // typing a guess
     if (onKey(e.key.toLowerCase())) e.preventDefault();
   });
 

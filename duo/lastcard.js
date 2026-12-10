@@ -293,6 +293,7 @@
     accent: '#6b4fc0',
     accentDark: '#a993f2',
     players: ['Player 1', 'Player 2'],
+    firstMove: true,
     options: [
       { id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] },
       { id: 'rounds', label: 'Length', value: 'single', choices: [['single', 'Single round'], ['match', 'First to 3 rounds']] },
@@ -608,7 +609,7 @@
 
     function startRound() {
       between = false;
-      st = newRound(Math.random, round % 2); // take turns to lead
+      st = newRound(Math.random, (ctx.first + round) % 2); // ctx.first leads round one, then take turns
       sel = null;
       picking = null;
       log.length = 0;

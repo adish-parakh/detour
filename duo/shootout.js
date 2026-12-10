@@ -152,6 +152,7 @@
     accentDark: '#52c47c',
     players: ['Rose', 'Blue'],
     keys: true,
+    firstMove: true,
     options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] }],
     logic,
     help:
@@ -179,7 +180,7 @@
       canvas.classList.add('shootout-canvas');
       canvas.setAttribute('aria-label', 'Penalty area');
 
-      const m = logic.newMatch(0);
+      const m = logic.newMatch(ctx.first);
       const sc = { keeper: 1, kicker: 0, dive: null, ball: { mode: 'rest' }, ripple: null, msg: null, runner: null, pick: false, hint: false, swipe: null, kb: null };
       let now = 0, want = null, textScale = 1;
       const waiters = [];
@@ -213,7 +214,9 @@
         if (ctx.isCpu(k)) {
           // The player keeps goal in real time.
           shot = logic.cpuShot(level, Math.random);
-          const delay = 0.6 + Math.random() * 0.7, runUp = 0.9;
+          // An extra second before the opening kick, so a player who has just started is ready to dive.
+          const opening = !m.kicks[0].length && !m.kicks[1].length;
+          const delay = 0.6 + Math.random() * 0.7 + (opening ? 1 : 0), runUp = 0.9;
           const kickAt = now + delay + runUp, T = logic.flightTime(shot.power);
           // The tell: most of the time the kicker leans toward the side they are about to hit.
           sc.runner = { t0: now + delay, runUp, lean: Math.random() < 0.75 ? shot.side : 0 };

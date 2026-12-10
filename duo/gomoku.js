@@ -324,6 +324,7 @@
     accent: '#8a6a1f',
     accentDark: '#e0b85a',
     options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] }],
+    firstMove: true,
     help: '<p>Take turns placing a stone on any empty point where the lines cross. Stones never move.</p>' +
       '<ul><li>The first to get five or more of their stones in an unbroken line — across, down or diagonally — wins.</li>' +
       '<li>If the board fills up first, it is a draw.</li>' +
@@ -332,7 +333,7 @@
     start(ctx) {
       const el = ctx.el;
       const b = Logic.create();
-      let turn = 0;
+      let turn = ctx.first; // prompt() below starts the computer if it moves first
       let locked = true;
       let over = false;
       let count = 0;

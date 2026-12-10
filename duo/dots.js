@@ -222,6 +222,7 @@
 
   Duo.init({
     id: 'dots', title: 'Dots & Boxes',
+    firstMove: true,
     accent: '#6d4fc2', accentDark: '#a48cf0',
     players: ['Pink', 'Blue'],
     options: [
@@ -237,6 +238,7 @@
     start(ctx) {
       const n = Number(ctx.opt.size);
       const s = Rules.create(n);
+      s.turn = ctx.first;
       const U = 10; // dot spacing in drawing units
       const M = 3.5;
       const size = n * U + 2 * M;
@@ -347,6 +349,7 @@
 
       paint();
       ctx.setStatus(turnText());
+      if (ctx.isCpu(s.turn)) ctx.after(600, cpuMove); // the computer was given the first move
     },
   });
 })();

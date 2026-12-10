@@ -163,6 +163,7 @@
 
   Duo.init({
     id: 'seabattle', title: 'Sea Battle',
+    firstMove: true,
     accent: '#1c6fa8', accentDark: '#5fb4e6',
     players: ['Pink', 'Blue'],
     options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] }],
@@ -419,12 +420,15 @@
           if (!ctx.alive) return;
         }
         scores();
-        let turn = 0;
+        // Both fleets are placed first whatever happens; ctx.first only decides who fires first.
+        let turn = ctx.first;
+        // Firing first, the computer must clear away the placing grid (Shuffle would still work) while it aims.
+        if (ctx.isCpu(turn)) showView(0);
         for (;;) {
           ctx.setTurn(turn);
           let res;
           if (ctx.isCpu(turn)) {
-            ctx.setStatus(note + ' Computer is taking aim…');
+            ctx.setStatus((note ? note + ' ' : '') + 'Computer is taking aim…');
             await ctx.wait(800);
             if (!ctx.alive) return;
             const i = Rules.aiShot(Rules.view(boards[0]), ctx.opt.level);

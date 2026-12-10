@@ -28,6 +28,12 @@
     const hasCpu = game.cpu !== false;
     const hasTwo = game.twoPlayer !== false;
     let prefMode = hasCpu && hasTwo ? (prefs.mode === '2p' ? '2p' : 'cpu') : hasCpu ? 'cpu' : '2p';
+    // Turn-based games against the computer can let the computer move first (ctx.first).
+    if (hasCpu && game.firstMove) {
+      game.options = (game.options || []).concat({ id: 'first', label: 'First move', value: 'alt', cpuOnly: true,
+        choices: [['alt', 'Take turns'], ['me', 'You'], ['cpu', 'Computer']] });
+    }
+    let games = 0;   // games begun against the computer, for taking turns at the first move
     const opt = {};
     (game.options || []).forEach((o) => {
       const saved = prefs.opt && prefs.opt[o.id];
@@ -137,6 +143,7 @@
       sel.value = opt[o.id];
       sel.addEventListener('change', () => { opt[o.id] = sel.value; save(); begin(); });
       label.append(sel);
+      if (o.cpuOnly) label.dataset.cpuOnly = '';
       optBar.append(label);
     });
     if (!optBar.children.length) optBar.hidden = true;
@@ -275,12 +282,16 @@
       const mode = online ? '2p' : prefMode;
       const defaults = game.players || ['Player 1', 'Player 2'];
       const names = mode === 'cpu' ? [game.soloName || 'You', 'Computer'] : defaults.slice();
+      optBar.querySelectorAll('[data-cpu-only]').forEach((l) => { l.hidden = mode !== 'cpu'; });
+      optBar.hidden = ![...optBar.children].some((l) => !l.hidden);
+      const first = mode !== 'cpu' || !game.firstMove ? 0 : opt.first === 'cpu' ? 1 : opt.first === 'me' ? 0 : games++ % 2;
       const me = { alive: true, over: false };
       if (online) netApi.view(null);
       ctx = Object.assign(me, {
         stage, mode, opt: Object.assign({}, opt), names, keys, el, online,
         cpu: mode === 'cpu', // when true, player index 1 is the computer
         isCpu: (i) => mode === 'cpu' && i === 1,
+        first, // who moves first: 0 = player one (you), 1 = player two (the computer)
         coarse: matchMedia('(pointer: coarse)').matches || (online && !!net.coarse),
         setTurn(i) { chip.forEach((c, k) => c.c.classList.toggle('turn', k === i)); },
         setScore(i, value) { chip[i].score.textContent = value == null ? '' : String(value); },

@@ -1524,6 +1524,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
   window.Duo.init({
     id: 'footy3',
     title: 'Football Tic-Tac-Toe',
+    firstMove: true,
     accent: '#1f8a4c',
     accentDark: '#3ccf7c',
     players: ['Player X', 'Player O'],
@@ -1545,6 +1546,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
       const diff = LEVELS[ctx.opt.diff] ? ctx.opt.diff : 'normal';
       const noHints = diff === 'vhard' || diff === 'impossible';
       const s = newState(makeGrid(diff));
+      s.turn = ctx.first; // marks stay with their seats (you are X); only who opens changes
       const limit = ctx.opt.timer === 'off' ? 0 : Number(ctx.opt.timer);
       const marks = ['X', 'O'];
       let sel = null;        // square the player has picked
