@@ -408,7 +408,8 @@
   }
 
   const gauss = (rand) => Math.sqrt(-2 * Math.log(1 - rand() * 0.999999)) * Math.cos(TAU * rand());
-  const AIM_ERROR = { easy: 0.018, normal: 0.007, hard: 0.002 };
+  const AIM_ERROR = { easy: 0.018, normal: 0.007, hard: 0.002, expert: 0.0007, master: 0 };
+  const PLANNERS = { expert: { top: 8, scan: 90 }, master: { top: 16, scan: 240 } };
 
   // Returns { place: {x, y} | null, ang, speed } for the player to move.
   function aiShot(s, level, rand) {
@@ -444,6 +445,8 @@
       }
       potCandidates(s, cue.x, cue.y, targets, null, cands);
       cands.sort((a, b) => b.score - a.score);
+      if (PLANNERS[level]) pick = plan(s, cands, PLANNERS[level]);
+      else
       // The table is deterministic, so check the best few by playing them out.
       outer:
       for (const c of cands.slice(0, 10)) {
@@ -455,12 +458,54 @@
       }
       if (!pick) pick = safety(s, targets);
     }
-    const sigma = AIM_ERROR[level] || AIM_ERROR.normal;
+    const sigma = level in AIM_ERROR ? AIM_ERROR[level] : AIM_ERROR.normal;
     return {
       place: pick.place,
       ang: pick.ang + gauss(rand) * sigma,
-      speed: Math.max(VMIN, Math.min(VMAX, pick.speed * (1 + gauss(rand) * 0.03))),
+      speed: Math.max(VMIN, Math.min(VMAX, pick.speed * (1 + gauss(rand) * (PLANNERS[level] ? sigma * 4 : 0.03)))),
     };
+  }
+
+  // How easy the best direct pot is for whoever is at the table in `s` (0 = nothing on).
+  function ease(s) {
+    if (s.inHand) return 0.2;
+    const cands = potCandidates(s, s.balls[0].x, s.balls[0].y, legalTargets(s), null, []);
+    let best = 0;
+    for (const c of cands) if (c.score > best) best = c.score;
+    return Math.min(best, 0.2);
+  }
+
+  // The strong levels look one shot further: every shot is played out, a pot is worth more when it
+  // leaves another pot, and when nothing goes in the cue ball is left where the opponent has least.
+  // If no straight pot works, a sweep of angles finds bank shots, combinations and safeties.
+  function plan(s, cands, cfg) {
+    const me = s.turn;
+    let best = null, bestVal = -Infinity;
+    const consider = (place, ang, speed) => {
+      const c = clone(s);
+      if (place) { c.balls[0].x = place.x; c.balls[0].y = place.y; }
+      shoot(c, ang, speed);
+      run(c);
+      const r = resolve(c);
+      let val;
+      if (r.winner === me) val = 100;
+      else if (r.winner != null) val = -100;
+      else if (r.foul) val = -50;
+      else if (r.keep) val = 10 + ease(c) * 40 + r.potted.length * 0.3;
+      else val = -ease(c) * 40;
+      if (val > bestVal) { bestVal = val; best = { place, ang, speed }; }
+    };
+    for (const c of cands.slice(0, cfg.top)) {
+      for (const mult of [0.8, 1, 1.25, 1.6]) consider(c.place, c.ang, Math.min(VMAX, c.speed * mult));
+    }
+    if (bestVal < 10) {
+      const place = s.inHand && cands[0] && cands[0].place ? cands[0].place : null;
+      for (let k = 0; k < cfg.scan; k++) {
+        const ang = (k / cfg.scan) * TAU;
+        for (const speed of [520, 900, 1350]) consider(place, ang, speed);
+      }
+    }
+    return best;
   }
 
   // Nothing pottable: find any shot that reaches a legal ball without giving the game away.
@@ -510,7 +555,7 @@
     id: 'pool', title: 'Pool',
     accent: '#1f7a5a', accentDark: '#35b98c',
     players: ['Player 1', 'Player 2'],
-    options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] }],
+    options: [{ id: 'level', label: 'Computer', value: 'normal', choices: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard'], ['expert', 'Expert'], ['master', 'Master']] }],
     help: '<p>Eight-ball. Pot all seven of your balls (solids 1–7 or stripes 9–15), then the black 8.</p>'
       + '<ul><li><b>Aim:</b> press anywhere on the table and drag <em>back</em>, like a catapult. The line shows where the cue ball goes, the ring is where it lands and the short lines show how both balls leave. Drag further for more power; a longer drag also aims more finely. Let go to shoot, or let go near where you started to cancel.</li>'
       + '<li>The table is open after the break. The first ball you then pot decides whether you are solids or stripes.</li>'
