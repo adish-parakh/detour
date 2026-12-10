@@ -1299,11 +1299,13 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
   // how much each pool is favoured, how many of the six headers must come from pool 2+ (`fans`)
   // or pool 3 (`deep`), and how the computer plays (chance it draws a blank, whether it plays perfectly).
   const LEVELS = {
-    easy:       { pools: [1], min: 8, lean: { 1: 1 }, blank: 0.5 },
-    normal:     { pools: [1], min: 5, lean: { 1: 1 }, blank: 0.28 },
-    hard:       { pools: [1, 2], min: 2, lean: { 1: 1, 2: 1 }, blank: 0.1 },
-    vhard:      { pools: [1, 2, 3], min: 2, lean: { 1: 0.35, 2: 1, 3: 1 }, fans: 4, deep: 1, blank: 0.04, perfect: true },
-    impossible: { pools: [2, 3], min: 1, lean: { 2: 0.7, 3: 1.4 }, deep: 3, blank: 0, perfect: true },
+    // Computer: `perfect` plays the squares by full look-ahead; `steal` names the player who also
+    // answers the squares you need most; `deny` takes the squares you'd find easiest first.
+    easy:       { pools: [1], min: 8, lean: { 1: 1 }, blank: 0.45 },
+    normal:     { pools: [1], min: 5, lean: { 1: 1 }, blank: 0.18 },
+    hard:       { pools: [1, 2], min: 2, lean: { 1: 1, 2: 1 }, blank: 0.05, perfect: true, steal: true },
+    vhard:      { pools: [1, 2, 3], min: 2, lean: { 1: 0.35, 2: 1, 3: 1 }, fans: 4, deep: 1, blank: 0, perfect: true, steal: true, deny: true },
+    impossible: { pools: [2, 3], min: 1, lean: { 2: 0.7, 3: 1.4 }, deep: 3, blank: 0, perfect: true, steal: true, deny: true },
   };
   LEVELS.fan = LEVELS.normal;       // the names these two levels had before the slider
   LEVELS.expert = LEVELS.hard;
@@ -1431,7 +1433,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
     if (!free.length) return -1;
     const any = () => free[Math.floor(rnd() * free.length)];
     if (level === 'easy' && rnd() < 0.55) return any();
-    if (levelOf(level).perfect) return perfectCell(s, free, rnd);
+    if (levelOf(level).perfect) return perfectCell(s, free, rnd, levelOf(level).deny);
     const finish = (who) => {
       for (const line of LINES) {
         const mine = line.filter((c) => s.owner[c] === who).length;
@@ -1450,12 +1452,18 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
     return any();
   }
 
+  // How easily a person finds an answer for a square: household names count most.
+  const ease = (s, cell) => openAnswers(s, cell).reduce((n, p) => n + (p.star ? 1 : 0.15), 0);
+
   // Best square by full look-ahead (plain noughts and crosses, then squares held if the grid fills).
-  function perfectCell(s, free, rnd) {
+  // Squares nobody can answer any more are dead: neither side can ever take them.
+  // With `deny`, ties go to the square the opponent would find easiest, leaving them the hard ones.
+  function perfectCell(s, free, rnd, deny) {
     const me = s.turn;
-    const board = s.owner.slice();
+    const DEAD = -1;
+    const board = s.owner.map((o, c) => (o != null ? o : openAnswers(s, c).length ? null : DEAD));
     const lineWin = () => {
-      for (const l of LINES) if (board[l[0]] != null && board[l[0]] === board[l[1]] && board[l[1]] === board[l[2]]) return board[l[0]];
+      for (const l of LINES) if (board[l[0]] != null && board[l[0]] !== DEAD && board[l[0]] === board[l[1]] && board[l[1]] === board[l[2]]) return board[l[0]];
       return null;
     };
     // Value of the position for `who`, who is about to move.
@@ -1466,7 +1474,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
       for (let c = 0; c < 9; c += 1) if (board[c] == null) empty.push(c);
       if (!empty.length) {
         const mine = board.filter((o) => o === who).length;
-        return Math.sign(mine - (9 - mine));
+        return Math.sign(mine - board.filter((o) => o === 1 - who).length);
       }
       let best = -Infinity;
       for (const c of empty) {
@@ -1484,13 +1492,49 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
       board[c] = null;
       if (v > top) { top = v; picks = [c]; } else if (v === top) picks.push(c);
     }
+    if (deny && picks.length > 1) {
+      const most = Math.max(...picks.map((c) => ease(s, c)));
+      picks = picks.filter((c) => ease(s, c) >= most - 0.5);
+    }
     return picks[Math.floor(rnd() * picks.length)];
   }
 
+  // How much naming player p (and so using them up) hurts the opponent: every other open square p
+  // also answers loses an answer, which matters more the fewer it has and the more the opponent
+  // needs it. Killing the last answer to one of our own winning squares is avoided.
+  function stealValue(s, p, cell) {
+    const me = s.turn, them = 1 - me;
+    let v = 0;
+    for (let c = 0; c < 9; c += 1) {
+      if (c === cell || s.owner[c] != null) continue;
+      const [a, b] = cellHeaders(s.grid, c);
+      if (!fits(p, a) || !fits(p, b)) continue;
+      const n = openAnswers(s, c).length;
+      let theirs = 0, ours = 0;
+      for (const l of LINES) {
+        if (!l.includes(c)) continue;
+        const owners = l.map((x) => (x === cell ? me : s.owner[x]));
+        if (!owners.includes(me)) theirs = Math.max(theirs, owners.filter((o) => o === them).length);
+        if (!owners.includes(them)) ours = Math.max(ours, owners.filter((o) => o === me).length);
+      }
+      v += (1 + 2 * theirs) / n;
+      if (n === 1 && ours >= 1) v -= 3 * ours;   // that was our only way into a line of our own
+    }
+    return v;
+  }
+
   // Picks a fitting player, leaning away from the household names a human would think of first.
-  function cpuAnswer(s, cell, rnd = Math.random) {
+  function cpuAnswer(s, cell, rnd = Math.random, level) {
     const list = openAnswers(s, cell);
     if (!list.length) return null;
+    if (level && levelOf(level).steal) {
+      let best = -Infinity, picks = [];
+      for (const p of list) {
+        const v = stealValue(s, p, cell) + (p.star ? 0 : 0.05);   // an obscure name breaks ties
+        if (v > best + 1e-9) { best = v; picks = [p]; } else if (Math.abs(v - best) <= 1e-9) picks.push(p);
+      }
+      if (best > 0.05 + 1e-9) return picks[Math.floor(rnd() * picks.length)];
+    }
     const w = list.map((p) => (p.star ? 1 : 5));
     let r = rnd() * w.reduce((a, b) => a + b, 0);
     for (let i = 0; i < list.length; i += 1) { r -= w[i]; if (r <= 0) return list[i]; }
@@ -1505,7 +1549,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
 
   const Logic = {
     PLAYERS, HEADERS, CLUBS, NATIONS, LINES, LEVELS, MIN_ANSWERS, BLANK, sure, perfectCell, norm, within1, resolve, suggest, fits, answers, trivial, gridOk, makeGrid,
-    newState, counts, claim, miss, pass, check, question, cellHeaders, cellAnswers, openAnswers, cpuCell, cpuAnswer, reveal, playerKey, judgedKey,
+    newState, counts, claim, miss, pass, check, question, cellHeaders, cellAnswers, openAnswers, cpuCell, cpuAnswer, stealValue, reveal, playerKey, judgedKey,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Logic;
   if (typeof window === 'undefined' || !window.Duo) return;
@@ -1810,7 +1854,7 @@ Khadija Shaw|Bunny Shaw|JAM|BOR MCI|
         paint();
         ctx.setStatus('Computer is thinking about ' + cellLabel(cell) + '…');
         ctx.after(1000, () => {
-          const p = Math.random() < BLANK[diff] ? null : cpuAnswer(s, cell);
+          const p = Math.random() < BLANK[diff] ? null : cpuAnswer(s, cell, Math.random, diff);
           if (!p) { pass(s); turnEnd('Computer couldn’t think of anyone for ' + cellLabel(cell) + '.', ''); return; }
           take(cell, playerKey(p), p.name, 'Computer');
         });
