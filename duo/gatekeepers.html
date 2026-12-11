@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gatekeepers — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.gk { width: 100%; display: flex; flex-direction: column; gap: 12px; }
+.gk p { margin: 0; }
+/* One player: the two player chips have nothing to say. */
+.gk-solo .players { display: none; }
+.gk-solo .status { margin-top: 0; }
+.gk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.gk-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.gk-note { color: var(--muted); font-size: 14px; }
+.gk-lab { font-size: 13px; font-weight: 700; color: var(--muted); }
+
+.gk-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: var(--card); padding: 3px; max-width: 100%; }
+.gk-seg button { border: 0; background: none; border-radius: 999px; padding: 5px 12px; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.gk-seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+
+/* ---------- menu ---------- */
+.gk-menu { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.gk-maps { display: grid; gap: 10px; grid-template-columns: repeat(3, 1fr); width: 100%; }
+.gk-map {
+  display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 8px 8px 10px; border-radius: 16px; min-width: 0;
+  border: 2px solid var(--line); background: var(--card); box-shadow: var(--shadow);
+}
+.gk-map:hover { border-color: var(--accent); }
+.gk-map[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
+.gk-map canvas { width: 100%; height: auto; border-radius: 10px; margin-bottom: 4px; }
+.gk-map strong { font-family: var(--display); font-size: 17px; line-height: 1.2; }
+.gk-map em { font-style: normal; font-weight: 700; font-size: 12.5px; color: var(--accent); }
+.gk-map span { color: var(--muted); font-size: 13px; line-height: 1.35; }
+.gk-map small { color: var(--ink); font-size: 12px; font-weight: 600; margin-top: 2px; }
+.gk-menu .gk-row { width: 100%; justify-content: space-between; }
+.gk-start { padding: 10px 30px; font-size: 17px; }
+
+/* ---------- game ---------- */
+.gk-game { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.gk-hud { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+.gk-stat { display: inline-flex; align-items: center; gap: 5px; font-family: var(--display); font-weight: 800; font-size: 18px; font-variant-numeric: tabular-nums; position: relative; }
+.gk-stat svg { width: 17px; height: 17px; flex: none; }
+.gk-wave { font-size: 15px; color: var(--muted); }
+.gk-tools { margin-left: auto; display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.gk-tools .ghost { padding: 4px 10px; font-size: 13px; }
+.gk-tools .ghost[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+/* The field never grows taller than the window leaves room for, so the shop stays in view. */
+.gk-field { position: relative; width: min(100%, max(300px, calc((100dvh - 330px) * 1.2))); margin: 0 auto; }
+.gk-field .board-canvas { cursor: pointer; background: #7fb069; }
+.gk-card {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(86%, 340px); z-index: 2;
+  display: flex; flex-direction: column; gap: 10px; align-items: center; text-align: center;
+  background: var(--card); border: 2px solid var(--accent); border-radius: 16px; padding: 16px; box-shadow: var(--shadow);
+}
+.gk-card h2 { margin: 0; font-family: var(--display); font-size: 22px; }
+.gk-card p { color: var(--muted); font-size: 14px; }
+.gk-card .gk-row { justify-content: center; }
+.gk-wavebar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.gk-wavebar .primary { padding: 7px 14px; font-size: 14.5px; }
+.gk-auto { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.gk-auto input { width: 16px; height: 16px; accent-color: var(--accent); }
+.gk-next { color: var(--muted); font-size: 13px; flex: 1 1 160px; min-width: 0; }
+
+.gk-panel { display: flex; flex-direction: column; gap: 8px; }
+.gk-shop { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.gk-buy {
+  display: flex; flex-direction: column; align-items: center; gap: 0; padding: 4px 2px 5px; min-width: 0;
+  border: 2px solid var(--line); border-radius: 12px; background: var(--card);
+}
+.gk-buy canvas { width: 36px; height: 36px; }
+.gk-buy span { font-size: 12.5px; font-weight: 700; line-height: 1.2; }
+.gk-buy small { font-size: 12px; font-weight: 700; color: #a97f14; font-variant-numeric: tabular-nums; }
+.gk-buy:hover { border-color: var(--accent); }
+.gk-buy[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card)); }
+.gk-buy.gk-poor { opacity: .5; }
+.gk-buy.gk-poor small { color: #d43b3b; }
+.gk-info { color: var(--muted); font-size: 13.5px; min-height: 2.9em; }
+.gk-info b { color: var(--ink); }
+
+.gk-tw { display: flex; flex-direction: column; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px; }
+.gk-tw-head { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; }
+.gk-tw-head b { display: block; font-family: var(--display); font-size: 17px; }
+.gk-tw-head span { color: var(--muted); font-size: 13px; }
+.gk-tw-head .ghost { flex: none; }
+.gk-ups { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gk-up {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; min-width: 0;
+  border: 2px solid var(--line); border-radius: 12px; background: var(--bg);
+}
+.gk-up:hover:not(:disabled) { border-color: var(--accent); }
+.gk-up-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.gk-up em { font-style: normal; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.gk-up strong { font-size: 14.5px; line-height: 1.25; }
+.gk-up span { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+.gk-up small { font-size: 12.5px; font-weight: 800; color: #a97f14; }
+.gk-pips { display: inline-flex; gap: 3px; flex: none; }
+.gk-pips i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.gk-pips i.on { background: var(--accent); border-color: var(--accent); }
+.gk-sell { color: #c2410c; margin-left: auto; }
+.gk-tw-row { justify-content: space-between; }
+
+@media (prefers-color-scheme: dark) {
+  .gk-buy small, .gk-up small { color: #e0b83a; }
+}
+@media (max-width: 560px) {
+  .gk-maps { grid-template-columns: 1fr; }
+  .gk-map { display: grid; grid-template-columns: 112px 1fr; column-gap: 10px; align-items: start; }
+  .gk-map canvas { grid-row: 1 / span 4; margin: 0; }
+  .gk-shop { grid-template-columns: repeat(4, 1fr); }
+  .gk-field { width: 100%; }
+  .gk-tools .ghost { padding: 4px 8px; font-size: 12.5px; }
+  .gk-stat { font-size: 17px; }
+  .gk-seg button { padding: 5px 10px; font-size: 13.5px; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="gatekeepers-data.js"></script>
+<script src="gatekeepers-sim.js"></script>
+<script src="gatekeepers.js"></script>
+</body>
+</html>

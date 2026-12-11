@@ -4,12 +4,20 @@
 // guest does on the mirror (taps, drags, keys, form input) is sent back and replayed on the host's
 // page as if a second person were sitting at it. Games therefore need no network code of their own.
 // Devices link directly through PeerJS; the room code is only used to find each other.
+// Some school and office networks block direct links, so a pair that can't make one meets at a
+// relay instead (worker/duo-relay.js): the same messages over an ordinary secure web socket, and
+// canvases as a few pictures a second rather than video.
 (() => {
   'use strict';
 
   const PEER_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js';
   const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   const VERSION = 1;
+  const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const RELAY = LOCAL ? 'ws://' + location.hostname + ':8787' : 'wss://duo-relay.adish-parakh.workers.dev';
+  const FORCE_RELAY = new URLSearchParams(location.search).has('relay'); // ?relay skips the direct link, for testing
+  const DIRECT_WAIT = 7000;   // how long to try for a direct link before using the relay
+  const typed = (type) => Object.assign(new Error(type), { type });
   // In the action games player 1 uses WASD + Space and player 2 the arrows + Enter. Online, each
   // person may use either set on their own keyboard; their keys are turned into their seat's set.
   const TO_P2 = { KeyW: 'ArrowUp', KeyA: 'ArrowLeft', KeyS: 'ArrowDown', KeyD: 'ArrowRight', Space: 'Enter', KeyF: 'Enter' };
@@ -37,7 +45,7 @@
     return peerLoading;
   }
 
-  function openPeer(id) {
+  function openPeer(id, ms) {
     return new Promise((resolve, reject) => {
       const p = id ? new window.Peer(id) : new window.Peer();
       let settled = false;
@@ -47,9 +55,54 @@
         clearTimeout(timer);
         if (ok) resolve(p); else { p.destroy(); reject(value); }
       };
-      const timer = setTimeout(() => finish(false, Object.assign(new Error('timeout'), { type: 'timeout' })), 15000);
+      const timer = setTimeout(() => finish(false, Object.assign(new Error('timeout'), { type: 'timeout' })), ms || 15000);
       p.on('open', () => finish(true));
       p.on('error', (err) => finish(false, err));
+    });
+  }
+
+  // One end of a relayed room: 'host' or 'guest'. Resolves once the relay has given it its place,
+  // with something that looks enough like a PeerJS data connection for the code below.
+  const REFUSED = { 4001: 'unavailable-id', 4003: 'full', 4004: 'peer-unavailable' };
+  function openRelay(who, room) {
+    return new Promise((resolve, reject) => {
+      let ws;
+      try { ws = new WebSocket(RELAY + '/room/' + room + '?role=' + who); } catch { reject(typed('relay')); return; }
+      const handlers = { data: [], close: [], peer: [] };
+      const emit = (type, v) => handlers[type].slice().forEach((fn) => fn(v));
+      let ready = false;
+      let beat = 0;
+      const link = {
+        relay: true, open: false,
+        on(type, fn) { if (type === 'open') fn(); else if (handlers[type]) handlers[type].push(fn); },
+        send(msg) { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); },
+        busy: () => ws.bufferedAmount > 300000,
+        close() { link.open = false; clearInterval(beat); try { ws.close(1000); } catch { /* already closed */ } },
+      };
+      const timer = setTimeout(() => { if (!ready) { try { ws.close(); } catch { /* never opened */ } reject(typed('timeout')); } }, 8000);
+      ws.onmessage = (e) => {
+        if (e.data === 'pong') return;
+        let msg = null;
+        try { msg = JSON.parse(e.data); } catch { return; }
+        if (!msg || typeof msg !== 'object') return;
+        if (msg._ === 'ready') {
+          ready = true;
+          link.open = true;
+          clearTimeout(timer);
+          beat = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 25000); // idle sockets get dropped
+          resolve(link);
+        } else if (msg._ === 'peer') emit('peer', !!msg.on);
+        else if (msg._ === 'end') { try { ws.close(1000); } catch { /* already closing */ } if (link.open) { link.open = false; emit('close'); } }
+        else if (!msg._) emit('data', msg);
+      };
+      ws.onclose = (e) => {
+        clearTimeout(timer);
+        clearInterval(beat);
+        const was = link.open;
+        link.open = false;
+        if (!ready) reject(typed(REFUSED[e.code] || 'relay'));
+        else if (was) emit('close');
+      };
     });
   }
 
@@ -60,7 +113,7 @@
     if (type === 'full') return 'That room already has two players.';
     if (type === 'old') return 'You and your friend have different versions of the game. Both refresh the page, then try again.';
     if (type === 'browser-incompatible') return "This browser can't make the direct connection online play needs.";
-    return "Couldn't connect. Some school and office networks block direct connections; try another network or a phone hotspot.";
+    return "Couldn't connect. Check your internet connection and try again. A few networks block online play altogether; another network or a phone hotspot gets round that.";
   }
 
   function attach(api) {
@@ -70,7 +123,12 @@
     let code = '';
     let peer = null;
     let conn = null;       // the data link to the other device
+    let relay = null;      // host: the room's place at the relay, for guests who can't link directly
     let call = null;       // host: the outgoing video of the canvases
+    let shotTimer = 0;     // host: sends pictures of the canvases to a relayed guest
+    let shot = [];
+    let pad = null;
+    let posters = [];      // guest: the latest picture of each canvas, when relayed
     let viewer = null;     // host: whose eyes the screen is for (0, 1 or null for both)
     let observer = null;
     let snapTimer = 0;
@@ -166,11 +224,15 @@
       observer = null;
       clearTimeout(snapTimer);
       clearInterval(pulse);
+      clearInterval(shotTimer);
       if (call) { try { call.close(); } catch { /* already closed */ } }
       call = null;
       filmed = [];
       if (conn) { try { conn.close(); } catch { /* already closed */ } }
       conn = null;
+      if (relay) relay.close();
+      relay = null;
+      posters = [];
       if (peer) { try { peer.destroy(); } catch { /* already gone */ } }
       peer = null;
       if (mirror) mirror.remove();
@@ -201,26 +263,91 @@
     async function host() {
       shut();
       showBusy('Creating a room…');
+      const randomCode = () => Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
       try {
-        if (!navigator.onLine) throw Object.assign(new Error('offline'), { type: 'offline' });
-        await loadPeer();
+        if (!navigator.onLine) throw typed('offline');
+        // A room is open two ways: for direct links, and at the relay. Either is enough to play.
         let made = null;
-        for (let n = 0; n < 4 && !made; n++) {
-          const tryCode = Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
-          try { made = await openPeer(prefix + tryCode); code = tryCode; }
-          catch (err) { if (!err || err.type !== 'unavailable-id') throw err; }
+        if (!FORCE_RELAY) {
+          try {
+            await loadPeer();
+            for (let n = 0; n < 4 && !made; n++) {
+              const tryCode = randomCode();
+              try { made = await openPeer(prefix + tryCode, DIRECT_WAIT); code = tryCode; }
+              catch (err) { if (!err || err.type !== 'unavailable-id') throw err; }
+            }
+          } catch { made = null; }
         }
-        if (!made) throw new Error('no free code');
+        let sock = null;
+        for (let n = 0; n < 4 && !sock; n++) {
+          if (!made) code = randomCode();
+          try { sock = await openRelay('host', prefix + code); }
+          catch (err) { if (made || !err || err.type !== 'unavailable-id') break; }
+        }
+        if (!made && !sock) throw typed('relay');
         peer = made;
+        relay = sock;
       } catch (err) { shut(); showChoice(explain(err)); return; }
       role = 'host';
       guestCoarse = false;
-      peer.on('connection', accept);
-      // Losing the sign-up service doesn't break a running game, but a friend rejoining needs it back.
-      peer.on('disconnected', () => { const p = peer; setTimeout(() => { if (peer === p && p && !p.destroyed) p.reconnect(); }, 1000); });
-      peer.on('error', () => { /* a guest failing to reach us is theirs to report */ });
+      if (peer) {
+        peer.on('connection', accept);
+        // Losing the sign-up service doesn't break a running game, but a friend rejoining needs it back.
+        peer.on('disconnected', () => { const p = peer; setTimeout(() => { if (peer === p && p && !p.destroyed) p.reconnect(); }, 1000); });
+        peer.on('error', () => { /* a guest failing to reach us is theirs to report */ });
+      }
+      if (relay) hostRelay(relay);
       setBar('Room ' + code + ' · waiting for your friend to join');
       showRoom();
+    }
+
+    // The host's place at the relay outlives any one guest, so each guest who arrives there is
+    // handed to accept() as a connection of their own.
+    function hostRelay(sock) {
+      let guest = null;
+      const drop = () => {
+        if (!guest) return;
+        const g = guest;
+        guest = null;
+        g.open = false;
+        g.fire('close');
+      };
+      sock.on('peer', (on) => {
+        drop();
+        if (!on) return;
+        const h = { data: [], close: [] };
+        guest = {
+          relay: true, open: true,
+          on(type, fn) { if (type === 'open') fn(); else if (h[type]) h[type].push(fn); },
+          send: (m) => sock.send(m),
+          busy: sock.busy,
+          close() { this.open = false; },
+          fire(type, v) { h[type].slice().forEach((fn) => fn(v)); },
+        };
+        accept(guest);
+      });
+      sock.on('data', (msg) => { if (guest && guest.open) guest.fire('data', msg); });
+      sock.on('close', () => {
+        drop();
+        if (relay !== sock) return;
+        relay = null;
+        reopenRelay(0);
+      });
+    }
+
+    function reopenRelay(tries) {
+      const room = code;
+      setTimeout(() => {
+        if (role !== 'host' || relay || code !== room) return;
+        openRelay('host', prefix + room).then((s) => {
+          if (role !== 'host' || relay || code !== room) { s.close(); return; }
+          relay = s;
+          hostRelay(s);
+        }, () => {
+          if (tries < 5) reopenRelay(tries + 1);
+          else if (role === 'host' && !peer && !conn && code === room) setBar('Room ' + code + ' · lost the connection. Create a new room to play on.');
+        });
+      }, 2500);
     }
 
     function accept(c) {
@@ -235,10 +362,11 @@
           conn = c;
           guestCoarse = !!msg.coarse;
           c.send({ t: 'hi', v: VERSION });
-          setBar('Online · room ' + code + ' · you are ' + api.names()[0]);
+          const how = c.relay ? ' · relayed' : '';
+          setBar('Online · room ' + code + ' · you are ' + api.names()[0] + how);
           if (dlg.open) dlg.close();
           api.begin();
-          setBar('Online · room ' + code + ' · you are ' + api.names()[0]);
+          setBar('Online · room ' + code + ' · you are ' + api.names()[0] + how);
           startCapture();
           return;
         }
@@ -286,6 +414,7 @@
       clearTimeout(snapTimer);
       snapTimer = 0;
       clearInterval(pulse);
+      clearInterval(shotTimer);
       if (call) { try { call.close(); } catch { /* already closed */ } }
       call = null;
       filmed = [];
@@ -318,7 +447,10 @@
       if (call) { try { call.close(); } catch { /* already closed */ } }
       call = null;
       filmed = canvases;
+      clearInterval(shotTimer);
+      shot = [];
       if (!canvases.length || !conn) return;
+      if (conn.relay) { shotTimer = setInterval(shoot, 200); return; }
       try {
         const stream = new MediaStream();
         canvases.forEach((c) => c.captureStream(30).getVideoTracks().forEach((t) => {
@@ -327,6 +459,31 @@
         }));
         call = peer.call(conn.peer, stream);
       } catch { /* the guest still gets everything that isn't a canvas */ }
+    }
+
+    // A relay can't carry video, so a relayed guest gets a picture of each canvas whenever it changes.
+    function shoot() {
+      if (!conn || !conn.open || !conn.relay || viewer === 0 || conn.busy()) return;
+      if (!pad) pad = document.createElement('canvas');
+      const back = getComputedStyle(document.documentElement).getPropertyValue('--card').trim() || '#fff';
+      filmed.forEach((c, i) => {
+        if (!c.isConnected || !c.width || !c.height) return;
+        const k = Math.min(1, 640 / Math.max(c.width, c.height));
+        const w = Math.round(c.width * k);
+        const h = Math.round(c.height * k);
+        if (pad.width !== w || pad.height !== h) { pad.width = w; pad.height = h; }
+        let src = '';
+        try {
+          const g = pad.getContext('2d');
+          g.fillStyle = back;
+          g.fillRect(0, 0, w, h);
+          g.drawImage(c, 0, 0, w, h);
+          src = pad.toDataURL('image/jpeg', 0.6);
+        } catch { return; }
+        if (src === shot[i]) return;
+        shot[i] = src;
+        send({ t: 'img', i, src });
+      });
     }
 
     // Whose turn it is to look. 1 hides the host's own screen; 0 stops the copy and covers the guest's.
@@ -339,7 +496,7 @@
       // A covered player must not reach the buttons underneath by keyboard either.
       main.inert = viewer === 1;
       send({ t: 'view', who: viewer, name: names[0], text: text || '' });
-      if (viewer !== 0) { lastHtml = ''; schedule(); }
+      if (viewer !== 0) { lastHtml = ''; shot = []; schedule(); }
     }
 
     function key(type, code, repeat, target) {
@@ -392,16 +549,28 @@
       shut();
       showBusy('Joining room ' + want + '…');
       try {
-        if (!navigator.onLine) throw Object.assign(new Error('offline'), { type: 'offline' });
-        await loadPeer();
-        peer = await openPeer();
+        if (!navigator.onLine) throw typed('offline');
         code = want;
-        await connect();
+        let direct = false;
+        if (!FORCE_RELAY) {
+          try {
+            await loadPeer();
+            peer = await openPeer(undefined, DIRECT_WAIT);
+            await connect(peer.connect(prefix + code, { reliable: true }), DIRECT_WAIT);
+            direct = true;
+          } catch (err) {
+            if (err && (err.type === 'full' || err.type === 'old')) throw err;
+            if (peer) { try { peer.destroy(); } catch { /* already gone */ } }
+            peer = null;
+          }
+        }
+        // No direct link: meet the host at the relay instead.
+        if (!direct) await connect(await openRelay('guest', prefix + code), 8000);
       } catch (err) { shut(); role = null; showChoice(explain(err)); return; }
       role = 'guest';
       mirror = el('main', 'wrap mirror');
       box.append(mirror);
-      setBar('Online · room ' + code + ' · connected');
+      setBar('Online · room ' + code + ' · connected' + (conn.relay ? ' · relayed' : ''));
       try { history.replaceState(null, '', location.pathname + '?room=' + code); } catch { /* keeps the address as it is */ }
       if (dlg.open) dlg.close();
       watchMirror();
@@ -410,9 +579,8 @@
 
     let pendingHtml = null;
 
-    function connect() {
+    function connect(c, ms) {
       return new Promise((resolve, reject) => {
-        const c = peer.connect(prefix + code, { reliable: true });
         let settled = false;
         const finish = (ok, value) => {
           if (settled) return;
@@ -420,12 +588,14 @@
           clearTimeout(timer);
           if (ok) resolve(); else { try { c.close(); } catch { /* already closed */ } reject(value); }
         };
-        const timer = setTimeout(() => finish(false, Object.assign(new Error('timeout'), { type: 'timeout' })), 15000);
-        peer.on('error', (err) => { if (err && err.type === 'peer-unavailable') finish(false, err); });
-        peer.on('call', (incoming) => {
-          incoming.answer();
-          incoming.on('stream', (stream) => { tracks = stream.getVideoTracks(); screen(); });
-        });
+        const timer = setTimeout(() => finish(false, Object.assign(new Error('timeout'), { type: 'timeout' })), ms);
+        if (!c.relay) {
+          peer.on('error', (err) => { if (err && err.type === 'peer-unavailable') finish(false, err); });
+          peer.on('call', (incoming) => {
+            incoming.answer();
+            incoming.on('stream', (stream) => { tracks = stream.getVideoTracks(); screen(); });
+          });
+        }
         c.on('open', () => c.send({ t: 'hello', v: VERSION, coarse: matchMedia('(pointer: coarse)').matches }));
         c.on('data', (msg) => {
           if (!msg || typeof msg !== 'object') return;
@@ -438,7 +608,15 @@
           }
           if (c !== conn) return;
           if (msg.t === 'dom') { if (mirror) paint(String(msg.html)); else pendingHtml = String(msg.html); }
-          else if (msg.t === 'view') {
+          else if (msg.t === 'img') {
+            const src = String(msg.src || '');
+            const i = msg.i | 0;
+            if (i < 0 || i > 8 || !src.startsWith('data:image/jpeg;base64,')) return;
+            // Shown only once decoded, so the picture never blinks.
+            const img = new Image();
+            img.onload = () => { if (c === conn) { posters[i] = src; screen(); } };
+            img.src = src;
+          } else if (msg.t === 'view') {
             if (msg.who === 0) api.wait(String(msg.name || 'Your friend') + "'s turn", String(msg.text || '') || 'This part is for their eyes only.');
             else api.wait(null);
             if (mirror) mirror.inert = msg.who === 0;
@@ -459,7 +637,7 @@
       t.innerHTML = html;
       sync(mirror, t.content);
       const second = mirror.querySelector('.chip.p1 .name');
-      if (second && second.textContent) setBar('Online · room ' + code + ' · you are ' + second.textContent);
+      if (second && second.textContent) setBar('Online · room ' + code + ' · you are ' + second.textContent + (conn && conn.relay ? ' · relayed' : ''));
       screen();
     }
 
@@ -490,7 +668,7 @@
       }
       const video = have.tagName === 'VIDEO';
       for (const a of Array.from(have.attributes)) {
-        if (!want.hasAttribute(a.name) && !(video && /^(autoplay|muted|playsinline|disablepictureinpicture)$/.test(a.name))) have.removeAttribute(a.name);
+        if (!want.hasAttribute(a.name) && !(video && /^(autoplay|muted|playsinline|disablepictureinpicture|poster)$/.test(a.name))) have.removeAttribute(a.name);
       }
       for (const a of Array.from(want.attributes)) {
         if (video && (a.name === 'width' || a.name === 'height')) continue;
@@ -519,6 +697,7 @@
     function screen() {
       if (!mirror) return;
       mirror.querySelectorAll('video').forEach((v, i) => {
+        if (posters[i] && v.duoPoster !== posters[i]) { v.duoPoster = posters[i]; v.poster = posters[i]; }
         const t = tracks[i];
         if (!t || v.duoTrack === t) return;
         v.duoTrack = t;

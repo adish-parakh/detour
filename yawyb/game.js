@@ -224,14 +224,14 @@ var YawybRules = (() => {
     writeQuestions().then((list) => { fresh = list; }, () => { /* the bank is enough */ }).then(() => { writing = false; });
   }
 
-  // The questions for a game of n rounds. Up to half are fresh ones when they are ready; of the
-  // rest about a third are football, so the football bank doesn't take over.
+  // The questions for a game of n rounds. Up to half are fresh ones when they are ready. Football
+  // is one subject among many, so it gets about one round in six, however big its bank is.
   function questions(n) {
     const written = fresh.splice(0, Math.floor(n / 2));
     fresh = [];
     if (written.length) store.set('aiSeen', written.map((p) => p.q).concat(store.get('aiSeen', [])).slice(0, 40));
     const left = n - written.length;
-    const football = FOOTBALL.length ? Math.min(Math.round(left / 3), FOOTBALL.length) : 0;
+    const football = FOOTBALL.length ? Math.min(Math.round(n / 6), left, FOOTBALL.length) : 0;
     const general = Math.min(left - football, GENERAL.length);
     const picked = draw(GENERAL, 'seen', general).concat(draw(FOOTBALL, 'seenFootball', left - general), written);
     return { list: R.shuffle(picked), extra: written };

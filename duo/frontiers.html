@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Frontiers — Detour</title>
+<meta name="theme-color" content="#18202b">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shell.css">
+<style>
+.fr-info, .fr-mapbox, .fr-panel, .fr-legend, .fr-tokens { width: 100%; max-width: 540px; }
+/* Keep the whole map and the buttons under it on one screen where there is room. */
+.fr-mapbox { max-width: max(300px, min(540px, 58vh)); }
+.fr-info { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; }
+.fr-phases { display: flex; gap: 4px; }
+.fr-ph { padding: 3px 11px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px; font-weight: 700; color: var(--muted); }
+.fr-ph.on { color: #fff; border-color: transparent; }
+.fr-ph.on.p0 { background: var(--p0); }
+.fr-ph.on.p1 { background: var(--p1); }
+.fr-goal { font-size: 13px; font-weight: 700; color: var(--muted); }
+
+/* The map scales with the page; pinch to zoom still works on a phone. */
+.fr-mapbox {
+  --sea: color-mix(in srgb, #4f9fd0 26%, var(--card));
+  --o0: color-mix(in srgb, var(--p0) 68%, var(--card));
+  --o1: color-mix(in srgb, var(--p1) 68%, var(--card));
+  --o2: color-mix(in srgb, var(--muted) 38%, var(--card));
+  border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: var(--sea);
+}
+.fr-map { display: block; width: 100%; height: auto; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.fr-routes line { stroke: var(--ink); opacity: .55; stroke-width: 3.5; stroke-dasharray: 1 10; stroke-linecap: round; }
+.fr-t { outline: none; }
+.fr-t.can { cursor: pointer; }
+.fr-rim { stroke: var(--card); stroke-width: 2.5; stroke-linejoin: round; }
+.fr-own { stroke-linejoin: round; transition: fill .25s; }
+.fr-t.o0 .fr-own { fill: var(--o0); }
+.fr-t.o1 .fr-own { fill: var(--o1); }
+.fr-t.o2 .fr-own { fill: var(--o2); }
+.fr-badge { fill: var(--card); stroke: rgba(0, 0, 0, .25); stroke-width: 1.5; transition: fill .3s; }
+.fr-n { font: 800 24px var(--display); fill: var(--ink); pointer-events: none; font-variant-numeric: tabular-nums; }
+.fr-t.can:hover .fr-own { filter: brightness(1.1); }
+.fr-t.tgt .fr-own { stroke: #fff; stroke-width: 4; stroke-dasharray: 9 7; animation: fr-march 1s linear infinite; }
+.fr-t:focus-visible .fr-own { stroke: var(--ink); stroke-width: 5; stroke-dasharray: none; }
+.fr-t:focus-visible .fr-badge { stroke: var(--ink); stroke-width: 4; }
+.fr-t.flash .fr-badge { fill: #ffd95a; }
+.fr-t.flash .fr-n { fill: #18202b; }
+.fr-ring { fill: none; stroke: var(--ink); stroke-width: 6; stroke-linejoin: round; pointer-events: none; }
+.fr-ring.to { stroke-dasharray: 12 7; }
+.fr-ring.to.foe { stroke: #d92f2f; stroke-dasharray: none; }
+.fr-arrow { stroke: var(--ink); stroke-width: 7; stroke-linecap: round; stroke-dasharray: 3 13; opacity: 0; pointer-events: none; }
+.fr-arrow.on { opacity: .9; animation: fr-flow .6s linear infinite; }
+@keyframes fr-march { to { stroke-dashoffset: -16; } }
+@keyframes fr-flow { to { stroke-dashoffset: -16; } }
+
+.fr-panel { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.fr-note { display: none; margin: 0; min-height: 3em; text-align: center; font-size: 14px; font-weight: 600; }
+.fr-dice { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; min-height: 34px; }
+.fr-hint { font-size: 13px; color: var(--muted); }
+.fr-side { display: inline-flex; align-items: center; gap: 4px; --c: var(--muted); }
+.fr-side.o0 { --c: var(--p0); }
+.fr-side.o1 { --c: var(--p1); }
+.fr-who { font-size: 13px; font-weight: 700; margin-right: 2px; }
+.fr-vs { font-size: 12px; color: var(--muted); font-weight: 700; }
+.fr-die {
+  width: 30px; height: 30px; padding: 4px; border-radius: 7px; background: var(--c);
+  display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); place-items: center;
+}
+.fr-die i { width: 5px; height: 5px; border-radius: 50%; }
+.fr-die i.on { background: #fff; }
+.fr-die.lost { opacity: .3; }
+.fr-step { display: flex; align-items: center; gap: 8px; }
+.fr-step strong { min-width: 34px; text-align: center; font-size: 20px; font-variant-numeric: tabular-nums; }
+.fr-step .ghost { min-width: 40px; min-height: 36px; }
+.fr-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; min-height: 40px; }
+.fr-actions .fr-blitz { background: var(--ink); color: var(--card); }
+
+.fr-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.fr-reg { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px; }
+.fr-reg i { width: 11px; height: 11px; border-radius: 3px; }
+.fr-reg b { font-variant-numeric: tabular-nums; }
+.fr-reg.held.p0 { border-color: var(--p0); background: color-mix(in srgb, var(--p0) 20%, transparent); }
+.fr-reg.held.p1 { border-color: var(--p1); background: color-mix(in srgb, var(--p1) 20%, transparent); }
+.fr-tokens { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.fr-lab { font-weight: 700; }
+.fr-tok { display: inline-flex; align-items: center; gap: 3px; }
+.fr-tok span { margin-right: 3px; }
+.fr-tok i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.fr-tok.p0 i.on { background: var(--p0); border-color: var(--p0); }
+.fr-tok.p1 i.on { background: var(--p1); border-color: var(--p1); }
+
+@media (max-width: 520px) { .fr-note { display: block; } }
+@media (max-width: 420px) {
+  .fr-ph { padding: 2px 8px; font-size: 12px; }
+  .fr-n { font-size: 27px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fr-t.tgt .fr-own, .fr-arrow.on { animation: none; }
+  .fr-own, .fr-badge { transition: none; }
+}
+</style>
+</head>
+<body>
+<script src="shell.js"></script>
+<script src="frontiers-map.js"></script>
+<script src="frontiers.js"></script>
+</body>
+</html>
