@@ -1853,7 +1853,7 @@ new file mode 100644
 index 00000000..eac54cc4
 --- /dev/null
 +++ b/scripts/tracks/build-openlap-circuits.ts
-@@ -0,0 +1,1102 @@
+@@ -0,0 +1,1241 @@
 +/**
 + * Generates Open Lap's own flat circuits (`public/tracks/<id>/track_data.json`) and their CC0 1.0 licence files.
 + * A generalised copy of `scripts/tracks/build-test-pad.ts`: each circuit is a blueprint of straights and turns on the
@@ -2432,54 +2432,193 @@ index 00000000..eac54cc4
 +}
 +
 +/**
-+ * Smooth minimum-curvature racing line offset (m, + right) by iterative Gauss-Seidel relaxation of the discrete
-+ * lateral curvature `k_line(i) ≈ k(i) - (ro[i+1] - 2*ro[i] + ro[i-1]) / ds^2`, clamped well inside the road edges.
++ * Minimum-curvature racing line offset (m, + right), the classic quadratic-programme formulation: the line's points
++ * are `P(i) = c(i) + n(i) * ro(i)` (c the centre line, n its right normal), and the sum over the lap of
++ * `|P(i-1) - 2 P(i) + P(i+1)|^2` (its squared curvature, the samples being evenly spaced) is minimised subject to
++ * `|ro(i)| <= maxOffsetM`. The objective is quadratic in `ro`, so it is solved exactly: a dense Cholesky solve inside
++ * a primal-dual active-set loop for the bounds. The line is relinearised a few times about the previous solution's
++ * true spacing, so it stays accurate in tight hairpins where the inside line is much shorter than the centre line.
 + */
 +function computeRacingLine(
 +  samples: { x: number; z: number; rx: number; rz: number; k: number }[],
 +  maxOffsetM: number
 +): number[] {
 +  const n = samples.length;
-+  const ds = SAMPLE_SPACING_M;
-+  const ro = new Float64Array(n);
++  const idx = (i: number) => ((i % n) + n) % n;
++  /** A tiny pull toward the middle, so the problem is strictly convex on straights (where any offset is as good) */
++  const reg = 1e-7;
++  let ro = new Float64Array(n);
 +
-+  // Minimize sum_i (k(i) - (ro[i+1] - 2*ro[i] + ro[i-1])/ds^2)^2 + reg * ro[i]^2 via gradient descent
-+  // Keep a small regularizer so straights drift smoothly back toward the middle
-+  const reg = 2e-6;
-+  const step = 0.08 * ds * ds * ds * ds;
-+  const grad = new Float64Array(n);
-+  const kLine = new Float64Array(n);
++  for (let outer = 0; outer < 3; outer++) {
++    // Weights of the second difference about the current line's own spacing: for unequal gaps a, b on each side of
++    // a point, P'' ~ 2/(a+b) * ((P+ - P)/b - (P - P-)/a). On the first pass the gaps are the centre line's 5 m.
++    const pts = samples.map((s, i) => [s.x + s.rx * ro[i], s.z + s.rz * ro[i]]);
++    const gap = new Float64Array(n); // gap[i] = |P(i+1) - P(i)|
++    for (let i = 0; i < n; i++) {
++      const p = pts[i];
++      const q = pts[idx(i + 1)];
++      gap[i] = Math.hypot(q[0] - p[0], q[1] - p[1]) || SAMPLE_SPACING_M;
++    }
++    // Row i of the operator: w[i] = [weight on i-1, on i, on i+1]; scaled by ds^2 so the numbers stay near 1
++    const ds2 = SAMPLE_SPACING_M * SAMPLE_SPACING_M;
++    const w: [number, number, number][] = [];
++    for (let i = 0; i < n; i++) {
++      const a = gap[idx(i - 1)];
++      const b = gap[i];
++      const f = (2 / (a + b)) * ds2;
++      w.push([f / a, -f / a - f / b, f / b]);
++    }
 +
-+  for (let iter = 0; iter < 1500; iter++) {
++    // H = sum_i A_i^T A_i and g = sum_i A_i^T b_i, where A_i ro + b_i is the 2D second difference at i
++    const H = new Float64Array(n * n);
++    const g = new Float64Array(n);
 +    for (let i = 0; i < n; i++) {
-+      const im = (i - 1 + n) % n;
-+      const ip = (i + 1) % n;
-+      kLine[i] = samples[i].k - (ro[ip] - 2 * ro[i] + ro[im]) / (ds * ds);
++      const js = [idx(i - 1), i, idx(i + 1)];
++      let bx = 0;
++      let bz = 0;
++      for (let a = 0; a < 3; a++) {
++        bx += w[i][a] * samples[js[a]].x;
++        bz += w[i][a] * samples[js[a]].z;
++      }
++      for (let a = 0; a < 3; a++) {
++        const ja = js[a];
++        const ax = w[i][a] * samples[ja].rx;
++        const az = w[i][a] * samples[ja].rz;
++        g[ja] += ax * bx + az * bz;
++        for (let c = 0; c < 3; c++) {
++          const jc = js[c];
++          H[ja * n + jc] += ax * w[i][c] * samples[jc].rx + az * w[i][c] * samples[jc].rz;
++        }
++      }
 +    }
-+    const invDs2 = 1 / (ds * ds);
-+    for (let i = 0; i < n; i++) {
-+      const im = (i - 1 + n) % n;
-+      const ip = (i + 1) % n;
-+      // d/d(ro[i]) of sum kLine^2 = 2 * (-kLine[im] + 2*kLine[i] - kLine[ip]) / ds^2
-+      grad[i] = 2 * (-kLine[im] + 2 * kLine[i] - kLine[ip]) * invDs2 + 2 * reg * ro[i];
-+    }
-+    for (let i = 0; i < n; i++) {
-+      let v = ro[i] - step * grad[i];
-+      if (v > maxOffsetM) v = maxOffsetM;
-+      else if (v < -maxOffsetM) v = -maxOffsetM;
-+      ro[i] = v;
-+    }
-+  }
++    for (let i = 0; i < n; i++) H[i * n + i] += reg;
 +
-+  // Light periodic smoothing [1, 2, 1] x 4 so derivatives are silky smooth
-+  const tmp = new Float64Array(n);
-+  for (let pass = 0; pass < 4; pass++) {
-+    for (let i = 0; i < n; i++) {
-+      tmp[i] = 0.25 * ro[(i - 1 + n) % n] + 0.5 * ro[i] + 0.25 * ro[(i + 1) % n];
-+    }
-+    ro.set(tmp);
++    ro = solveBoxQp(H, g, n, maxOffsetM, ro);
 +  }
 +  return Array.from(ro);
++}
++
++/**
++ * Minimise `0.5 x^T H x + g^T x` subject to `|x(i)| <= u` by the primal-dual active-set method. H is symmetric
++ * positive definite and stored dense (row-major), but its only non-zeros are between points at most 2 apart around the
++ * lap, which the solve relies on. Each step fixes the points that sit on a bound and solves for the rest exactly.
++ */
++function solveBoxQp(H: Float64Array, g: Float64Array, n: number, u: number, x0: Float64Array): Float64Array {
++  const idx = (i: number) => ((i % n) + n) % n;
++  let diagMean = 0;
++  for (let i = 0; i < n; i++) diagMean += H[i * n + i];
++  const c = diagMean / n;
++  const x = Float64Array.from(x0);
++  const gradAt = (i: number) => {
++    let gi = g[i];
++    for (let d = -2; d <= 2; d++) gi += H[i * n + idx(i + d)] * x[idx(i + d)];
++    return gi;
++  };
++  // State per point: 0 free, 1 on the upper bound, -1 on the lower
++  let state = new Int8Array(n);
++  for (let iter = 0; iter < 3000; iter++) {
++    const free: number[] = [];
++    for (let i = 0; i < n; i++) {
++      if (state[i] === 0) free.push(i);
++      else x[i] = state[i] * u;
++    }
++    // Reduced system on the free points: H_FF x_F = -(g_F + H_FB x_B)
++    const rhs = free.map((i) => {
++      let r = -g[i];
++      for (let d = -2; d <= 2; d++) {
++        const j = idx(i + d);
++        if (state[j] !== 0) r -= H[i * n + j] * x[j];
++      }
++      return r;
++    });
++    const xf = bandedCyclicSolve(H, n, free, rhs);
++    free.forEach((i, a) => (x[i] = xf[a]));
++
++    // New active set from y = x - grad / c: a bound point stays only while the objective still pushes into it. After
++    // 40 steps (the method can cycle) a careful variant takes over: every point past a bound is fixed to it, but only
++    // the one bound point pushing hardest the wrong way is let go per step.
++    const careful = iter >= 40;
++    const next = new Int8Array(n);
++    let changed = false;
++    let worst = -1;
++    let worstPush = 1e-9;
++    for (let i = 0; i < n; i++) {
++      if (state[i] === 0) {
++        next[i] = x[i] > u + 1e-9 ? 1 : x[i] < -u - 1e-9 ? -1 : 0;
++      } else if (!careful) {
++        const y = x[i] - gradAt(i) / c;
++        next[i] = y > u + 1e-9 ? 1 : y < -u - 1e-9 ? -1 : 0;
++      } else {
++        next[i] = state[i];
++        const push = state[i] * gradAt(i); // > 0: the objective would rather move this point back inside the road
++        if (push > worstPush) {
++          worstPush = push;
++          worst = i;
++        }
++      }
++      if (next[i] !== state[i]) changed = true;
++    }
++    if (careful && !changed && worst >= 0) {
++      next[worst] = 0;
++      changed = true;
++    }
++    if (!changed) return x;
++    state = next;
++  }
++  throw new Error("racing line: active-set solve did not converge");
++}
++
++/**
++ * Solve H_FF x = b, where F lists (in increasing order) a subset of the lap's points and H couples only points at
++ * most 2 apart around the lap. In F's order that matrix is a band plus a few wrap-around rows, so a skyline Cholesky
++ * (each row stored from its first non-zero) factors it in time linear in its size.
++ */
++function bandedCyclicSolve(H: Float64Array, n: number, F: number[], b: number[]): Float64Array {
++  const m = F.length;
++  const near = (p: number, q: number) => {
++    const d = Math.abs(p - q);
++    return Math.min(d, n - d) <= 2;
++  };
++  const A = (i: number, j: number) => H[F[i] * n + F[j]];
++  // First non-zero column of each row: a neighbour just before it in F, or one of F's first entries across the wrap
++  const first = new Int32Array(m);
++  for (let i = 0; i < m; i++) {
++    let f = i;
++    for (let j = 0; j < Math.min(i, 3); j++) {
++      if (near(F[i], F[j])) {
++        f = j;
++        break;
++      }
++    }
++    if (f === i) for (let j = Math.max(0, i - 4); j < i; j++) if (near(F[i], F[j])) { f = j; break; }
++    first[i] = f;
++  }
++  const rows: Float64Array[] = [];
++  const L = (i: number, j: number) => (j < first[i] ? 0 : rows[i][j - first[i]]);
++  for (let i = 0; i < m; i++) {
++    const row = new Float64Array(i - first[i] + 1);
++    rows.push(row);
++    for (let j = first[i]; j <= i; j++) {
++      let s = A(i, j);
++      for (let k = Math.max(first[i], first[j]); k < j; k++) s -= row[k - first[i]] * L(j, k);
++      if (j < i) row[j - first[i]] = s / L(j, j);
++      else {
++        if (!(s > 0)) throw new Error("racing line: matrix not positive definite");
++        row[i - first[i]] = Math.sqrt(s);
++      }
++    }
++  }
++  const y = Float64Array.from(b);
++  for (let i = 0; i < m; i++) {
++    let s = y[i];
++    for (let k = first[i]; k < i; k++) s -= L(i, k) * y[k];
++    y[i] = s / L(i, i);
++  }
++  for (let i = m - 1; i >= 0; i--) {
++    y[i] /= L(i, i);
++    for (let k = first[i]; k < i; k++) y[k] -= L(i, k) * y[i];
++  }
++  return y;
 +}
 +
 +/** Simple quasi-steady speed profile (km/h) for sample `v`, `gas`, `brk` and turn apex estimates */
@@ -2581,8 +2720,8 @@ index 00000000..eac54cc4
 +  const HALF_WIDTH_M = def.roadWidthM / 2;
 +  const WALL_M = HALF_WIDTH_M + WALL_MARGIN_M;
 +
-+  // Smooth racing line inside the road (margin 2.3 m from the road edge)
-+  const ro = computeRacingLine(samples, HALF_WIDTH_M - 2.3);
++  // Minimum-curvature racing line, its centre kept 1.6 m inside the road edge (a car is about 2 m wide)
++  const ro = computeRacingLine(samples, HALF_WIDTH_M - 1.6);
 +  const { vKmh, gas, brk } = computeSimpleSpeedProfile(samples, ro);
 +
 +  const snap = (s: number) => Math.round(s / SAMPLE_SPACING_M) * SAMPLE_SPACING_M;
