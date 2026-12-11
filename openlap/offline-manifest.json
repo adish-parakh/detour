@@ -1,13 +1,11 @@
 {
- "build": "3af42d1fbf6e",
- "bytes": 14041735,
+ "build": "957d89e451e9",
+ "bytes": 14043343,
  "files": [
   "/",
-  "/_next/static/RVynORMXHBMp6BKwAAieQ/_buildManifest.js",
-  "/_next/static/RVynORMXHBMp6BKwAAieQ/_clientMiddlewareManifest.js",
-  "/_next/static/RVynORMXHBMp6BKwAAieQ/_ssgManifest.js",
   "/_next/static/chunks/03lr4_c8llp_t.js",
   "/_next/static/chunks/07vhdnbuus02b.js",
+  "/_next/static/chunks/0982bkxk5fi_1.js",
   "/_next/static/chunks/09jlqvfch3--2.js",
   "/_next/static/chunks/0cz1d0mv5g_q7.js",
   "/_next/static/chunks/0en758j5ujye-.js",
@@ -41,7 +39,6 @@
   "/_next/static/chunks/2f_od12h6yttj.js",
   "/_next/static/chunks/2ho05z5fj_pt4.js",
   "/_next/static/chunks/2iraqbxcq0nb6.js",
-  "/_next/static/chunks/2j-94itxt65kq.js",
   "/_next/static/chunks/2o9vdmho8uus3.js",
   "/_next/static/chunks/2p1_etuttrvm5.js",
   "/_next/static/chunks/2ttazlng5sjnr.js",
@@ -91,6 +88,9 @@
   "/_next/static/media/geist-more-variable.3q1npbx02ej0w.woff2",
   "/_next/static/media/geist-vietnamese-variable.0nt7ek_nfk5a4.woff2",
   "/_next/static/media/geist_mono_variable-s.p.3bllj9rtup7dq.woff2",
-  "/_next/static/media/geist_variable-s.p.424k_iqqjhoh9.woff2"
+  "/_next/static/media/geist_variable-s.p.424k_iqqjhoh9.woff2",
+  "/_next/static/rV0Q2EGf6maf6UhViVkPA/_buildManifest.js",
+  "/_next/static/rV0Q2EGf6maf6UhViVkPA/_clientMiddlewareManifest.js",
+  "/_next/static/rV0Q2EGf6maf6UhViVkPA/_ssgManifest.js"
  ]
 }

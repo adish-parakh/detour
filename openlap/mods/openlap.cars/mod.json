@@ -2,8 +2,8 @@
   "format": 1,
   "id": "openlap.cars",
   "name": "Open Lap cars",
-  "version": "1.0.0",
-  "description": "Open Lap's own cars, generated from code: a single-seater, a GT coupé and a prototype.",
+  "version": "1.1.0",
+  "description": "Open Lap's own cars, generated from code: three single-seaters, two GTs, a road grand tourer and two prototypes.",
   "credit": {
     "author": "Open Lap",
     "url": "https://github.com/adish-parakh/detour",
@@ -307,6 +307,542 @@
           "swatch": [
             "#1b1d22",
             "#c8102e"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "javelin",
+      "title": "Open Lap Javelin",
+      "sub": "Junior single-seater · light and low on power",
+      "badge": "Open Lap",
+      "classId": "f1",
+      "year": 2026,
+      "physics": {
+        "base": "f12026-car",
+        "file": "cars/javelin/physics.json"
+      },
+      "model": "cars/javelin/javelin.glb",
+      "bodyPlan": [
+        [
+          0,
+          2.72
+        ],
+        [
+          0.905,
+          2.72
+        ],
+        [
+          0.905,
+          2.3
+        ],
+        [
+          0.92,
+          1.3
+        ],
+        [
+          0.76,
+          0.5
+        ],
+        [
+          0.92,
+          -1.3
+        ],
+        [
+          0.92,
+          -2.1
+        ],
+        [
+          0.5,
+          -2.42
+        ],
+        [
+          0,
+          -2.42
+        ]
+      ],
+      "sound": {
+        "car": "lc26"
+      },
+      "skins": [
+        {
+          "id": "harbour",
+          "name": "Harbour Blue",
+          "swatch": [
+            "#1f6fb5",
+            "#ffd23f"
+          ]
+        },
+        {
+          "id": "flame",
+          "name": "Flame",
+          "swatch": [
+            "#e8491d",
+            "#f2f2ee"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "mint",
+          "name": "Mint",
+          "swatch": [
+            "#3ecf9a",
+            "#15171c"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "chalk",
+          "name": "Chalk",
+          "swatch": [
+            "#eceff1",
+            "#1f6fb5"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "plum",
+          "name": "Plum",
+          "swatch": [
+            "#6a1f5f",
+            "#ffd23f"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vulcan",
+      "title": "Open Lap Vulcan",
+      "sub": "High-downforce single-seater · more power, more wing",
+      "badge": "Open Lap",
+      "classId": "f1",
+      "year": 2026,
+      "physics": {
+        "base": "f12026-car",
+        "file": "cars/vulcan/physics.json"
+      },
+      "model": "cars/vulcan/vulcan.glb",
+      "bodyPlan": [
+        [
+          0,
+          2.9
+        ],
+        [
+          0.95,
+          2.9
+        ],
+        [
+          0.95,
+          2.3
+        ],
+        [
+          0.92,
+          1.3
+        ],
+        [
+          0.76,
+          0.5
+        ],
+        [
+          0.92,
+          -1.3
+        ],
+        [
+          0.92,
+          -2.1
+        ],
+        [
+          0.5,
+          -2.42
+        ],
+        [
+          0,
+          -2.42
+        ]
+      ],
+      "sound": {
+        "car": "lc26"
+      },
+      "skins": [
+        {
+          "id": "obsidian",
+          "name": "Obsidian",
+          "swatch": [
+            "#17191e",
+            "#e2351d"
+          ]
+        },
+        {
+          "id": "scarlet",
+          "name": "Scarlet",
+          "swatch": [
+            "#d01522",
+            "#f6c21a"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "teal",
+          "name": "Teal",
+          "swatch": [
+            "#0b8f8a",
+            "#eceff1"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "silver",
+          "name": "Silver",
+          "swatch": [
+            "#b9bec6",
+            "#0b8f8a"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "royal",
+          "name": "Royal Blue",
+          "swatch": [
+            "#1a2f9c",
+            "#ff6a13"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "forest",
+          "name": "Forest",
+          "swatch": [
+            "#14532d",
+            "#eceff1"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "corsair-gt",
+      "title": "Open Lap Corsair GT",
+      "sub": "Mid-engined GT · V8 · rear-wheel drive",
+      "badge": "Open Lap",
+      "classId": "gt3",
+      "year": 2026,
+      "physics": {
+        "base": "amg-gt3",
+        "file": "cars/corsair-gt/physics.json"
+      },
+      "model": "cars/corsair-gt/corsair-gt.glb",
+      "bodyPlan": [
+        [
+          0,
+          2.3499999999999996
+        ],
+        [
+          0.9,
+          2.32
+        ],
+        [
+          1.05,
+          1.9
+        ],
+        [
+          1.05,
+          -1.9
+        ],
+        [
+          0.93,
+          -2.32
+        ],
+        [
+          0,
+          -2.34
+        ]
+      ],
+      "sound": {
+        "car": "amg-gt3"
+      },
+      "skins": [
+        {
+          "id": "tangerine",
+          "name": "Tangerine",
+          "swatch": [
+            "#f26a1b",
+            "#15171c"
+          ]
+        },
+        {
+          "id": "glacier",
+          "name": "Glacier",
+          "swatch": [
+            "#cfe6f2",
+            "#12356b"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "viper",
+          "name": "Viper Green",
+          "swatch": [
+            "#2fae3a",
+            "#15171c"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "onyx",
+          "name": "Onyx",
+          "swatch": [
+            "#15171c",
+            "#f2b705"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "magenta",
+          "name": "Magenta",
+          "swatch": [
+            "#c2188f",
+            "#f2f2ee"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "borealis",
+      "title": "Open Lap Borealis",
+      "sub": "Road grand tourer · V8 · heavier, stronger, less wing",
+      "badge": "Open Lap",
+      "classId": "road",
+      "year": 2026,
+      "physics": {
+        "base": "amg-gt3",
+        "file": "cars/borealis/physics.json"
+      },
+      "model": "cars/borealis/borealis.glb",
+      "bodyPlan": [
+        [
+          0,
+          2.4899999999999998
+        ],
+        [
+          0.9,
+          2.46
+        ],
+        [
+          1.05,
+          1.9
+        ],
+        [
+          1.05,
+          -1.9
+        ],
+        [
+          0.93,
+          -2.2600000000000002
+        ],
+        [
+          0,
+          -2.2800000000000002
+        ]
+      ],
+      "sound": {
+        "car": "amg-gt3"
+      },
+      "skins": [
+        {
+          "id": "aurora",
+          "name": "Aurora Green",
+          "swatch": [
+            "#0f6b5c",
+            "#c9a227"
+          ]
+        },
+        {
+          "id": "burgundy",
+          "name": "Burgundy",
+          "swatch": [
+            "#6b1024",
+            "#c9a227"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "pewter",
+          "name": "Pewter",
+          "swatch": [
+            "#8a9099",
+            "#15171c"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "ink",
+          "name": "Ink Blue",
+          "swatch": [
+            "#101a3c",
+            "#b9bec6"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "ivory",
+          "name": "Ivory",
+          "swatch": [
+            "#efe9d8",
+            "#6b1024"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "solstice",
+      "title": "Open Lap Solstice",
+      "sub": "Open-cockpit prototype · hybrid V8 · lighter",
+      "badge": "Open Lap",
+      "classId": "proto",
+      "year": 2026,
+      "physics": {
+        "base": "lc-lmdh",
+        "file": "cars/solstice/physics.json"
+      },
+      "model": "cars/solstice/solstice.glb",
+      "bodyPlan": [
+        [
+          0,
+          2.46
+        ],
+        [
+          0.9,
+          2.42
+        ],
+        [
+          1.02,
+          2
+        ],
+        [
+          1.02,
+          -2.05
+        ],
+        [
+          0.96,
+          -2.48
+        ],
+        [
+          0,
+          -2.48
+        ]
+      ],
+      "sound": {
+        "car": "lc-lmdh"
+      },
+      "skins": [
+        {
+          "id": "sunrise",
+          "name": "Sunrise",
+          "swatch": [
+            "#f6a11a",
+            "#15171c"
+          ]
+        },
+        {
+          "id": "lagoon",
+          "name": "Lagoon",
+          "swatch": [
+            "#0aa3c2",
+            "#f2f2ee"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "rosso",
+          "name": "Rosso",
+          "swatch": [
+            "#c0182a",
+            "#f2f2ee"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "slate",
+          "name": "Slate",
+          "swatch": [
+            "#3a4250",
+            "#f6a11a"
+          ],
+          "files": [
+            "paint.png",
+            "accent.png"
+          ]
+        },
+        {
+          "id": "lilac",
+          "name": "Lilac",
+          "swatch": [
+            "#9a7bd6",
+            "#15171c"
           ],
           "files": [
             "paint.png",

@@ -1,0 +1,133 @@
+/* Cricket, Super Over and Hand Cricket: scoreboard, control panels and scorecard on top of shell.css. */
+.ck-canvas { cursor: pointer; max-width: 640px; }
+
+.ck-board {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ck-line { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; min-height: 22px; }
+.ck-score { font-weight: 600; }
+.ck-total { font-family: var(--display); font-size: 21px; font-weight: 800; line-height: 1; }
+.ck-team { font-weight: 800; }
+.ck-team::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; background: var(--c, var(--accent)); }
+.ck-need { margin-left: auto; font-weight: 700; color: var(--accent); }
+.ck-lab, .ck-dim { color: var(--muted); }
+.ck-who.on { font-weight: 700; }
+.ck-b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 800;
+}
+.ck-b.four { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.ck-b.six { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.ck-b.out { background: #d43b3b; border-color: #d43b3b; color: #fff; }
+.ck-b.extra { border-style: dashed; }
+.ck-b.ghost { opacity: .4; }
+.ck-tag { margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--ink); color: var(--bg); font-style: normal; font-size: 12px; font-weight: 700; }
+
+.ck-panel { width: 100%; max-width: 640px; min-height: 172px; }
+.ck-pane { display: flex; flex-direction: column; gap: 8px; }
+.ck-center { align-items: center; justify-content: center; min-height: 172px; text-align: center; }
+.ck-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; }
+.ck-btn {
+  border: 2px solid var(--line);
+  background: var(--card);
+  border-radius: 12px;
+  padding: 8px 11px;
+  font-size: 14px;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+.ck-btn:hover { border-color: var(--accent); }
+.ck-btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.ck-field { border: 2px solid var(--line); background: var(--card); color: var(--ink); border-radius: 12px; padding: 8px 9px; font-weight: 600; }
+.ck-go, .ck-run { min-width: 128px; padding: 13px 22px; font-size: 18px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ck-run { min-width: 180px; padding: 18px 30px; font-size: 22px; }
+.ck-hint { margin: 0; color: var(--muted); font-size: 14px; }
+.ck-say { margin: 0 0 4px; font-weight: 600; max-width: 30em; }
+
+.ck-bat { flex-direction: row; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; }
+.ck-bat .ck-hint { flex-basis: 100%; text-align: center; }
+.ck-styles { display: flex; flex-direction: column; gap: 6px; }
+.ck-styles .ck-btn { min-width: 92px; padding: 10px 12px; }
+.ck-wheel { flex: none; width: 150px; height: 150px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.ck-wheel svg { display: block; width: 100%; height: 100%; }
+.ck-wheel .rim { fill: var(--card); stroke: var(--line); stroke-width: 2; }
+.ck-wheel .ring { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 4; }
+.ck-wheel .spoke { stroke: var(--line); stroke-width: 1; }
+.ck-wheel .strip { fill: var(--line); }
+.ck-wheel text { fill: var(--muted); font: 700 9px var(--sans); text-anchor: middle; pointer-events: none; }
+.ck-wheel .aim { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; pointer-events: none; }
+.ck-wheel .aimdot { fill: var(--accent); pointer-events: none; }
+
+.ck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.ck-bowler { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; }
+.ck-bowler span { font-size: 12px; font-weight: 600; color: var(--muted); }
+
+.ck-card { width: 100%; max-width: 640px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 8px 12px; font-size: 14px; }
+.ck-card summary { cursor: pointer; font-weight: 700; }
+.ck-card section { margin-top: 10px; }
+.ck-card h3 { margin: 0 0 4px; font-family: var(--display); font-size: 17px; }
+.ck-card h3 small { font-weight: 600; color: var(--muted); }
+.ck-card p { margin: 4px 0; color: var(--muted); font-size: 13px; }
+.ck-card table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.ck-card th { text-align: left; font-weight: 600; }
+.ck-card td { text-align: right; padding: 2px 4px; }
+.ck-card td.how { text-align: left; color: var(--muted); font-size: 12px; }
+.ck-card thead th, .ck-card thead td { color: var(--muted); font-size: 12px; font-weight: 700; border-bottom: 1px solid var(--line); }
+
+@media (max-width: 420px) {
+  .ck-board { font-size: 12.5px; padding: 6px 9px; gap: 1px; }
+  .ck-line { min-height: 20px; gap: 1px 8px; }
+  .ck-total { font-size: 19px; }
+  .ck-b { min-width: 21px; height: 21px; font-size: 11px; }
+  .ck-panel, .ck-center { min-height: 156px; }
+  .ck-btn { padding: 8px 8px; font-size: 13px; }
+  .ck-wheel { width: 138px; height: 138px; }
+  .ck-styles .ck-btn { min-width: 84px; }
+  .ck-card td.how { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+/* ---------- Hand Cricket ---------- */
+.hc-canvas { max-width: 560px; }
+.hc-pads { width: 100%; max-width: 560px; display: grid; gap: 10px; }
+.hc-pads.two { grid-template-columns: 1fr 1fr; }
+.hc-pad { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 2px solid var(--line); border-radius: 14px; background: var(--card); }
+.hc-pad.p0 { border-color: color-mix(in srgb, var(--p0) 55%, var(--line)); }
+.hc-pad.p1 { border-color: color-mix(in srgb, var(--p1) 55%, var(--line)); }
+.hc-pad.set { opacity: .55; }
+.hc-pad h3 { margin: 0; font-size: 14px; font-weight: 700; }
+.hc-pad h3 small { font-weight: 600; color: var(--muted); }
+.hc-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.hc-num {
+  border: 2px solid var(--line);
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 10px 0;
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 800;
+  touch-action: manipulation;
+}
+.hc-num:hover:not(:disabled) { border-color: var(--accent); }
+.hc-num small { display: block; font: 600 11px var(--sans); color: var(--muted); }
+.hc-log { width: 100%; max-width: 560px; display: flex; flex-wrap: wrap; gap: 4px; min-height: 26px; align-items: center; font-size: 13px; color: var(--muted); }
+.hc-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }

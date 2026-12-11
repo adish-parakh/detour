@@ -1,0 +1,13 @@
+{
+ "format": 1,
+ "profile": {
+  "config": {
+   "chassis": {
+    "totalMassKg": 1090
+   },
+   "aero": {
+    "drag": 0.7665
+   }
+  }
+ }
+}
